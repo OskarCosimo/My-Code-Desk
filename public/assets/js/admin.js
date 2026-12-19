@@ -1,6 +1,6 @@
 // public/assets/js/admin.js
 
-import { apiFetch, showToast, wrapPayloadBase64 } from './api.js';
+import { apiFetch, showToast } from './api.js';
 
 const DEFAULT_REPO = 'OskarCosimo/My-Code-Desk';
 
@@ -93,15 +93,6 @@ function escapeText(str) {
     const div = document.createElement('div');
     div.textContent = String(str ?? '');
     return div.innerHTML;
-}
-
-function toBase64(str) {
-    const bytes = new TextEncoder().encode(String(str || ''));
-    let binary = '';
-    for (let i = 0; i < bytes.length; i++) {
-        binary += String.fromCharCode(bytes[i]);
-    }
-    return btoa(binary);
 }
 
 function $(id) {
@@ -219,7 +210,7 @@ function bindProviderModal() {
             const payload = collectProviderForm();
             const res = await apiFetch('/api/admin/providers/test', {
                 method: 'POST',
-                body: wrapPayloadBase64 ? JSON.parse(wrapPayloadBase64(payload)) : payload,
+                body: payload,
             });
             const models = res.models || [];
             const datalist = $('discoveredModelsList');
@@ -242,14 +233,11 @@ function bindProviderModal() {
         const payload = collectProviderForm();
         const id = Number($('provId').value || 0);
 
-        // Pre-wrap body with Base64 envelope so ModSecurity cannot inspect inner code/prompts
-        const wrappedBody = wrapPayloadBase64 ? JSON.parse(wrapPayloadBase64(payload)) : payload;
-
         try {
             if (id > 0) {
                 const res = await apiFetch(`/api/admin/providers/${id}/update`, {
                     method: 'POST',
-                    body: wrappedBody,
+                    body: payload,
                 });
                 const idx = state.providers.findIndex((p) => p.id === id);
                 if (idx >= 0) {
@@ -259,7 +247,7 @@ function bindProviderModal() {
             } else {
                 const res = await apiFetch('/api/admin/providers', {
                     method: 'POST',
-                    body: wrappedBody,
+                    body: payload,
                 });
                 state.providers.push(res.provider);
                 showToast('Model profile created.', 'ok');
@@ -336,7 +324,6 @@ function fillProviderForm(p, keepExistingId) {
 
 function collectProviderForm() {
     const id = Number($('provId').value || 0);
-    const rawBaseUrl = $('provBaseUrl').value.trim();
 
     return {
         id: id > 0 ? id : undefined,
@@ -345,8 +332,7 @@ function collectProviderForm() {
         server_flavor: $('provFlavor').value,
         routing_mode: $('provRouting').value,
         keep_alive: $('provKeepAlive').value.trim(),
-        // Send base_url encoded in base64 so WAF RFI rules (e.g. OWASP CRS 931100) do not block LAN IP URLs.
-        base_url_b64: toBase64(rawBaseUrl),
+        base_url: $('provBaseUrl').value.trim(),
         model_name: $('provModelName').value.trim(),
         api_key: $('provApiKey').value,
         clear_api_key: $('provClearApiKey').checked,
@@ -437,12 +423,10 @@ function bindSettingsForm() {
             body.machine_os_reserved_gb = Number(reservedRaw);
         }
 
-        const wrappedSettings = wrapPayloadBase64 ? JSON.parse(wrapPayloadBase64(body)) : body;
-
         try {
             const res = await apiFetch('/api/admin/settings', {
                 method: 'POST',
-                body: wrappedSettings,
+                body,
             });
             state.settings = res.settings || state.settings;
             fillSettingsForm();
