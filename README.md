@@ -14,7 +14,7 @@
 - **Dynamic Token & Memory Monitor:** Live token estimation for system instructions, conversation history, attachments, and draft prompts. For local machines, the desk calculates model weight footprint plus active KV cache growth to warn before hitting RAM/swap limits.
 - **Robust Code Streaming:** Resilient Markdown parser built to handle long files and open fences without layout breakage. Features language badges, line counters, and one-click **Copy** / **Download** actions with correct file extensions.
 - **Vision & Multi-File Attachments:** Upload source code files (`.php`, `.java`, `.js`, `.ts`, `.css`, `.sql`, etc.) or drag-and-drop screenshots/images directly into the workspace.
-- **Dual Database Engine:** Choose between **SQLite** (zero-config, single-file setup inside protected storage) or **MySQL / MariaDB** (for multi-user environments).
+- **Dual Database Engine:** Choose between **SQLite** (zero-config, single-file setup inside protected storage) or **MySQL / MariaDB** (for advanced environments).
 - **Web Installer & Built-in Updater:** Guided setup wizard (`install.php`) with requirement checks, plus automated GitHub release updater that pulls latest release ZIPs while preserving configuration, database, and user uploads.
 
 ---
