@@ -1,0 +1,35 @@
+# .htaccess
+# My Code Desk - Apache rewrite, SSE buffering, and directory protection rules
+
+Options -Indexes
+RewriteEngine On
+
+# Disable gzip buffering for SSE streaming endpoints
+<IfModule mod_setenvif.c>
+    SetEnvIf Request_URI "/stream$" no-gzip=1
+</IfModule>
+
+# Block direct HTTP access to sensitive internal directories and dotfiles
+RewriteRule ^(app|config|database|storage|uploads)(/|$) - [F,L,NC]
+RewriteRule ^\. - [F,L]
+
+# Allow direct access to existing public assets and installer
+RewriteCond %{REQUEST_URI} ^(.*/)?public/assets/ [NC,OR]
+RewriteCond %{REQUEST_URI} ^(.*/)?install\.php$ [NC]
+RewriteCond %{REQUEST_FILENAME} -f
+RewriteRule ^ - [L]
+
+# Route everything else through the MVC front controller
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^ index.php [QSA,L]
+
+# Pass Authorization header through when behind CGI/FastCGI
+SetEnvIf Authorization "(.*)" HTTP_AUTHORIZATION=$1
+
+# Always revalidate JS/CSS assets so ES module updates take effect immediately
+<IfModule mod_headers.c>
+    <FilesMatch "\.(js|css)$">
+        Header set Cache-Control "no-cache, must-revalidate"
+    </FilesMatch>
+</IfModule>
