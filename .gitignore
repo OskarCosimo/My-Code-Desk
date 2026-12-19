@@ -1,0 +1,23 @@
+# .gitignore
+
+# Runtime configuration and installation lock (contain DB credentials and app secret)
+/config/config.php
+/config/.installed
+
+# Local SQLite databases and update backups
+/storage/*.sqlite
+/storage/*.sqlite-wal
+/storage/*.sqlite-shm
+/storage/backups/
+/storage/.htaccess
+
+# User-uploaded code files and images
+/uploads/*
+!/uploads/.gitkeep
+
+# OS and IDE files
+.DS_Store
+Thumbs.db
+/.idea/
+/.vscode/
+*.log
