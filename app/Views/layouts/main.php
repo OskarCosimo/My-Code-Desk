@@ -10,10 +10,8 @@ $activePage = $activePage ?? '';
 $csrfToken = Security::csrfToken();
 $currentUser = $currentUser ?? Security::currentUser();
 
-$assetVersion = static function (string $relPath): string {
-    $full = Config::rootPath($relPath);
-    return is_file($full) ? (string) filemtime($full) : Config::APP_VERSION;
-};
+$version = rawurlencode(Config::APP_VERSION);
+$jsBase = Config::url('/public/assets/js/');
 ?>
 <!doctype html>
 <html lang="en">
@@ -21,13 +19,33 @@ $assetVersion = static function (string $relPath): string {
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= Security::e($pageTitle) ?></title>
-    <link rel="stylesheet" href="<?= Security::e(Config::url('/public/assets/css/app.css')) ?>?v=<?= Security::e($assetVersion('public/assets/css/app.css')) ?>">
+    <link rel="stylesheet" href="<?= Security::e(Config::url('/public/assets/css/app.css')) ?>?v=<?= Security::e($version) ?>">
     <?php if ($activePage === 'chat'): ?>
         <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css">
     <?php endif; ?>
+
+    <!-- Native Import Map: guarantees all imported ES submodules always use Config::APP_VERSION for cache busting -->
+    <script type="importmap">
+    {
+        "imports": {
+            "./api.js": "<?= Security::e(Config::url('/public/assets/js/api.js?v=' . $version)) ?>",
+            "./markdown.js": "<?= Security::e(Config::url('/public/assets/js/markdown.js?v=' . $version)) ?>",
+            "./vram.js": "<?= Security::e(Config::url('/public/assets/js/vram.js?v=' . $version)) ?>"
+        },
+        "scopes": {
+            "<?= Security::e($jsBase) ?>": {
+                "./api.js": "<?= Security::e(Config::url('/public/assets/js/api.js?v=' . $version)) ?>",
+                "./markdown.js": "<?= Security::e(Config::url('/public/assets/js/markdown.js?v=' . $version)) ?>",
+                "./vram.js": "<?= Security::e(Config::url('/public/assets/js/vram.js?v=' . $version)) ?>"
+            }
+        }
+    }
+    </script>
+
     <script>
         window.MCD_CONFIG = <?= json_encode([
             'appName' => Config::APP_NAME,
+            'appVersion' => Config::APP_VERSION,
             'basePath' => Config::basePath(),
             'baseUrl' => Config::baseUrl(),
             'csrfToken' => $csrfToken,
@@ -42,9 +60,9 @@ $assetVersion = static function (string $relPath): string {
     <?php if ($activePage === 'chat'): ?>
         <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js" defer></script>
         <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js" defer></script>
-        <script type="module" src="<?= Security::e(Config::url('/public/assets/js/chat.js')) ?>?v=<?= Security::e($assetVersion('public/assets/js/chat.js')) ?>"></script>
+        <script type="module" src="<?= Security::e(Config::url('/public/assets/js/chat.js')) ?>?v=<?= Security::e($version) ?>"></script>
     <?php elseif ($activePage === 'admin'): ?>
-        <script type="module" src="<?= Security::e(Config::url('/public/assets/js/admin.js')) ?>?v=<?= Security::e($assetVersion('public/assets/js/admin.js')) ?>"></script>
+        <script type="module" src="<?= Security::e(Config::url('/public/assets/js/admin.js')) ?>?v=<?= Security::e($version) ?>"></script>
     <?php endif; ?>
 </body>
 </html>
