@@ -1,6 +1,6 @@
 // public/assets/js/chat.js
 
-import { apiFetch, apiUrl, getCsrfToken, showToast } from './api.js';
+import { apiFetch, apiUrl, getCsrfToken, showToast, wrapPayloadBase64 } from './api.js';
 import { bindCodeBlockActions, renderMarkdown } from './markdown.js';
 import { estimateTextTokens, estimateVram } from './vram.js';
 
