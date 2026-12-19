@@ -71,6 +71,21 @@ final class Response
         }
 
         $decoded = json_decode($raw, true);
-        return is_array($decoded) ? $decoded : [];
+        if (!is_array($decoded)) {
+            return [];
+        }
+
+        // Transparently unwrap base64 envelopes used to prevent WAF false positives on code/prompts.
+        if (isset($decoded['_b64']) && is_string($decoded['_b64'])) {
+            $unpacked = base64_decode($decoded['_b64'], true);
+            if ($unpacked !== false) {
+                $inner = json_decode($unpacked, true);
+                if (is_array($inner)) {
+                    return $inner;
+                }
+            }
+        }
+
+        return $decoded;
     }
 }
