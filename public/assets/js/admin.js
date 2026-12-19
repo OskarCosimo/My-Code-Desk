@@ -2,6 +2,8 @@
 
 import { apiFetch, showToast, wrapPayloadBase64 } from './api.js';
 
+const DEFAULT_REPO = 'OskarCosimo/My-Code-Desk';
+
 const state = {
     providers: [],
     settings: {},
@@ -415,12 +417,13 @@ function bindSettingsForm() {
 
     $('settingsForm').addEventListener('submit', async (e) => {
         e.preventDefault();
+        const rawRepo = $('settingGithubRepo').value.trim();
         const body = {
             app_name: $('settingAppName').value.trim(),
             max_upload_size_mb: Number($('settingMaxUpload').value || 10),
             request_timeout_sec: Number($('settingTimeout').value || 300),
             default_system_instruction: $('settingDefaultSystem').value,
-            github_repo: $('settingGithubRepo').value.trim(),
+            github_repo: rawRepo !== '' ? rawRepo : DEFAULT_REPO,
             github_token: $('settingGithubToken').value,
             clear_github_token: $('settingClearGithubToken').checked,
         };
@@ -458,7 +461,7 @@ function fillSettingsForm() {
     $('settingMaxUpload').value = s.max_upload_size_mb ?? 10;
     $('settingTimeout').value = s.request_timeout_sec ?? 300;
     $('settingDefaultSystem').value = s.default_system_instruction || '';
-    $('settingGithubRepo').value = s.github_repo || '';
+    $('settingGithubRepo').value = s.github_repo || DEFAULT_REPO;
     $('settingGithubToken').value = '';
     $('settingGithubToken').placeholder = s.has_github_token ? 'Token saved (leave blank to keep)' : 'Optional GitHub PAT';
     $('settingClearGithubToken').checked = false;
