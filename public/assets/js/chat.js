@@ -1,6 +1,6 @@
 // public/assets/js/chat.js
 
-import { apiFetch, apiUrl, getCsrfToken, showToast, wrapPayloadBase64 } from './api.js';
+import { apiFetch, apiUrl, getCsrfToken, showToast } from './api.js';
 import { bindCodeBlockActions, renderMarkdown } from './markdown.js';
 import { estimateTextTokens, estimateVram } from './vram.js';
 
@@ -125,16 +125,27 @@ function bindEvents() {
     el.providerSelect.addEventListener('change', async () => {
         const provider = activeProvider();
         renderProviderMeta(provider);
-        if (provider && state.activeConversation) {
+        if (provider) {
+            // Apply model's specific default system instruction if defined
+            if (provider.default_system_instruction) {
+                el.systemInstruction.value = provider.default_system_instruction;
+            } else if (!el.systemInstruction.value.trim()) {
+                el.systemInstruction.value = state.settings.default_system_instruction || '';
+            }
+
             el.paramTemp.value = Number(provider.default_temperature).toFixed(2);
             el.paramTopP.value = Number(provider.default_top_p).toFixed(2);
             el.reasoningLevel.value = provider.default_reasoning_level || 'medium';
-            await saveConversationPatch({
-                provider_id: provider.id,
-                temperature: Number(el.paramTemp.value),
-                top_p: Number(el.paramTopP.value),
-                reasoning_level: el.reasoningLevel.value,
-            }, true);
+
+            if (state.activeConversation) {
+                await saveConversationPatch({
+                    provider_id: provider.id,
+                    system_instruction: el.systemInstruction.value,
+                    temperature: Number(el.paramTemp.value),
+                    top_p: Number(el.paramTopP.value),
+                    reasoning_level: el.reasoningLevel.value,
+                }, true);
+            }
         }
         updateMeters();
     });
@@ -320,12 +331,15 @@ async function createConversation() {
         return;
     }
     const provider = activeProvider();
+    const defaultSys = provider?.default_system_instruction || state.settings.default_system_instruction || '';
+
     try {
         const data = await apiFetch('/api/conversations', {
             method: 'POST',
             body: {
                 provider_id: provider ? provider.id : null,
                 title: 'New Conversation',
+                system_instruction: defaultSys,
             },
         });
         state.conversations.unshift(data.conversation);
@@ -358,14 +372,23 @@ function applyConversation(conv, messages, attachments) {
         el.providerSelect.value = String(state.providers[0].id);
     }
 
-    el.systemInstruction.value = conv.system_instruction || '';
-    el.reasoningLevel.value = conv.reasoning_level || 'medium';
-    el.paramTemp.value = Number(conv.temperature ?? 0.2).toFixed(2);
-    el.paramTopP.value = Number(conv.top_p ?? 0.95).toFixed(2);
+    const provider = activeProvider();
+    let sys = conv.system_instruction;
+    if (!sys && provider?.default_system_instruction) {
+        sys = provider.default_system_instruction;
+    }
+    if (!sys) {
+        sys = state.settings.default_system_instruction || '';
+    }
+
+    el.systemInstruction.value = sys;
+    el.reasoningLevel.value = conv.reasoning_level || provider?.default_reasoning_level || 'medium';
+    el.paramTemp.value = Number(conv.temperature ?? provider?.default_temperature ?? 0.2).toFixed(2);
+    el.paramTopP.value = Number(conv.top_p ?? provider?.default_top_p ?? 0.95).toFixed(2);
     el.paramMaxOutput.value = conv.max_output_tokens ? String(conv.max_output_tokens) : '';
     el.paramCtxOverride.value = conv.context_window_override ? String(conv.context_window_override) : '';
 
-    renderProviderMeta(activeProvider());
+    renderProviderMeta(provider);
     renderStats(conv);
     renderMessages();
     renderDraftAttachments();
@@ -787,8 +810,7 @@ async function sendMessage() {
                 'X-CSRF-TOKEN': getCsrfToken(),
                 'Accept': 'text/event-stream',
             },
-            // Wrap the JSON payload in Base64 so code samples inside user prompts never trigger WAF injection rules.
-            body: wrapPayloadBase64(payload),
+            body: JSON.stringify(payload),
             signal: controller.signal,
         });
 
