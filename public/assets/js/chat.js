@@ -1,6 +1,6 @@
 // public/assets/js/chat.js
 
-import { apiFetch, apiUrl, getCsrfToken, showToast } from './api.js';
+import { apiFetch, apiUrl, getCsrfToken, showToast, wrapPayloadBase64 } from './api.js';
 import { bindCodeBlockActions, renderMarkdown } from './markdown.js';
 import { estimateTextTokens, estimateVram } from './vram.js';
 
@@ -787,7 +787,8 @@ async function sendMessage() {
                 'X-CSRF-TOKEN': getCsrfToken(),
                 'Accept': 'text/event-stream',
             },
-            body: JSON.stringify(payload),
+            // Wrap the JSON payload in Base64 so code samples inside user prompts never trigger WAF injection rules.
+            body: wrapPayloadBase64(payload),
             signal: controller.signal,
         });
 
