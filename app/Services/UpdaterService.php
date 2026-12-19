@@ -241,9 +241,14 @@ final class UpdaterService
             return ['ok' => false, 'error' => 'Unable to initialize cURL download.'];
         }
 
+        // GitHub /zipball/ endpoints reject 'application/octet-stream' with HTTP 415. Use standard wildcard accept.
+        $acceptHeader = str_contains($url, '/releases/assets/')
+            ? 'Accept: application/octet-stream'
+            : 'Accept: application/vnd.github+json, */*';
+
         $headers = [
             'User-Agent: MyCodeDesk-Updater/' . Config::APP_VERSION,
-            'Accept: application/octet-stream',
+            $acceptHeader,
         ];
         $token = Security::decrypt(Setting::get('github_token_encrypted', ''));
         if ($token !== '') {
