@@ -11,7 +11,7 @@
 ## Features
 
 - **Hybrid Model Routing:** Connect local LLM/VLM servers (`mlx-lm.server`, `mlx-vlm.server`, `ollama`) over LAN via PHP proxy or browser-direct, and seamlessly switch to cloud APIs (`Google Gemini`) within the same conversation without losing context.
-- **Dynamic Token & Memory Monitor:** Live token estimation for system instructions, conversation history, attachments, and draft prompts. For local machines (e.g. Apple Silicon unified memory), the desk calculates model weight footprint plus active KV cache growth to warn before hitting RAM/swap limits.
+- **Dynamic Token & Memory Monitor:** Live token estimation for system instructions, conversation history, attachments, and draft prompts. For local machines, the desk calculates model weight footprint plus active KV cache growth to warn before hitting RAM/swap limits.
 - **Robust Code Streaming:** Resilient Markdown parser built to handle long files and open fences without layout breakage. Features language badges, line counters, and one-click **Copy** / **Download** actions with correct file extensions.
 - **Vision & Multi-File Attachments:** Upload source code files (`.php`, `.java`, `.js`, `.ts`, `.css`, `.sql`, etc.) or drag-and-drop screenshots/images directly into the workspace.
 - **Dual Database Engine:** Choose between **SQLite** (zero-config, single-file setup inside protected storage) or **MySQL / MariaDB** (for multi-user environments).
@@ -79,7 +79,7 @@ In **Admin → Add Model Profile**:
 - Base URL: `http://127.0.0.1:8080` (or your LAN IP)
 - Routing: `Server Proxy (PHP LAN)`
 
-### Ollama
+### Ollama (Linux, Windows, Mac)
 ```bash
 ollama run gemma3:12b
 ```
