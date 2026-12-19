@@ -158,7 +158,7 @@ INSERT OR IGNORE INTO `settings` (`setting_key`, `setting_value`) VALUES
     ('app_name', 'My Code Desk'),
     ('app_version', '0.1.0'),
     ('schema_version', '1'),
-    ('github_repo', ''),
+    ('github_repo', 'OskarCosimo/My-Code-Desk'),
     ('github_token_encrypted', ''),
     ('machine_total_ram_gb', ''),
     ('machine_os_reserved_gb', ''),
