@@ -14,18 +14,17 @@ use ZipArchive;
 
 final class UpdaterService
 {
+    public const DEFAULT_REPO = 'OskarCosimo/My-Code-Desk';
+
     /** @return array<string, mixed> */
     public static function checkLatestRelease(): array
     {
-        $repo = self::normalizeRepo(Setting::get('github_repo', ''));
+        $rawRepo = Setting::get('github_repo', self::DEFAULT_REPO);
+        $repo = self::normalizeRepo($rawRepo !== '' ? $rawRepo : self::DEFAULT_REPO);
         $currentVersion = Setting::get('app_version', Config::APP_VERSION);
 
         if ($repo === '') {
-            return [
-                'ok' => false,
-                'error' => 'GitHub repository is not configured (expected format: owner/repo).',
-                'current_version' => $currentVersion,
-            ];
+            $repo = self::DEFAULT_REPO;
         }
 
         $apiUrl = "https://api.github.com/repos/{$repo}/releases/latest";
