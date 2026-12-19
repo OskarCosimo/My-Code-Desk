@@ -8,7 +8,7 @@ namespace App\Core;
 final class Config
 {
     public const APP_NAME = 'My Code Desk';
-    public const APP_VERSION = '0.1.5';
+    public const APP_VERSION = '0.1.6';
 
     /** @var array<string, mixed> */
     private static array $data = [];
