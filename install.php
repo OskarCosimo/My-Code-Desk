@@ -59,7 +59,7 @@ $form = [
     'db_pass' => '',
     'admin_user' => 'admin',
     'admin_email' => '',
-    'github_repo' => '',
+    'github_repo' => 'OskarCosimo/My-Code-Desk',
 ];
 
 if (!$alreadyInstalled && $_SERVER['REQUEST_METHOD'] === 'POST' && $canInstall) {
@@ -143,7 +143,7 @@ if (!$alreadyInstalled && $_SERVER['REQUEST_METHOD'] === 'POST' && $canInstall) 
                 ]);
             }
 
-            // Persist initial updater and version settings; RAM budget is configured in Admin later.
+            // Persist initial updater and version settings.
             $upsertSql = $driver === 'sqlite'
                 ? 'INSERT INTO settings (setting_key, setting_value)
                    VALUES (:k, :v)
@@ -152,9 +152,10 @@ if (!$alreadyInstalled && $_SERVER['REQUEST_METHOD'] === 'POST' && $canInstall) 
                    VALUES (:k, :v)
                    ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)';
 
+            $repoSetting = $form['github_repo'] !== '' ? $form['github_repo'] : 'OskarCosimo/My-Code-Desk';
             $setStmt = $pdo->prepare($upsertSql);
             $initialSettings = [
-                'github_repo' => $form['github_repo'],
+                'github_repo' => $repoSetting,
                 'app_version' => Config::APP_VERSION,
             ];
             foreach ($initialSettings as $k => $v) {
@@ -343,10 +344,10 @@ $loginUrl = Config::url('/login');
                     </label>
                 </div>
 
-                <h3>3. GitHub Updates (optional)</h3>
+                <h3>3. GitHub Auto-Update Source</h3>
                 <label class="field">
-                    <span>GitHub Repo (<code>owner/repo</code>)</span>
-                    <input type="text" name="github_repo" value="<?= Security::e($form['github_repo']) ?>" placeholder="owner/repo">
+                    <span>GitHub Repository</span>
+                    <input type="text" name="github_repo" value="<?= Security::e($form['github_repo']) ?>" placeholder="OskarCosimo/My-Code-Desk">
                 </label>
 
                 <button type="submit" class="btn btn-primary btn-block" <?= $canInstall ? '' : 'disabled' ?>>
