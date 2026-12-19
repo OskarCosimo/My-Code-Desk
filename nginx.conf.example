@@ -1,0 +1,81 @@
+# nginx.conf.example
+# My Code Desk - Recommended Nginx server configuration
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name mycodedesk.example.com;
+
+    # Redirect all HTTP traffic to HTTPS (uncomment when SSL certificate is installed)
+    # return 301 https://$host$request_uri;
+
+    root /var/www/my-code-desk;
+    index index.php;
+    charset utf-8;
+
+    client_max_body_size 25M;
+
+    # Block direct HTTP access to sensitive internal directories and dotfiles
+    location ~* ^/(app|config|database|storage|uploads)(/|$) {
+        return 403;
+    }
+
+    location ~ /\. {
+        return 403;
+    }
+
+    # Dedicated SSE streaming configuration: disable buffering and prolong timeouts
+    location ~* /api/conversations/[0-9]+/stream$ {
+        try_files $uri /index.php?$query_string;
+
+        fastcgi_pass unix:/run/php/php8.2-fpm.sock; # Adjust to your PHP-FPM socket or 127.0.0.1:9000
+        fastcgi_index index.php;
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;
+        fastcgi_param DOCUMENT_ROOT $realpath_root;
+
+        # Disable FastCGI buffering to allow real-time token delivery
+        fastcgi_buffering off;
+        fastcgi_cache off;
+        gzip off;
+        proxy_buffering off;
+        fastcgi_read_timeout 600s;
+        fastcgi_send_timeout 600s;
+    }
+
+    # Serve static assets and force revalidation so ES module updates take effect
+    location ~* \.(js|css)$ {
+        add_header Cache-Control "no-cache, must-revalidate";
+        try_files $uri =404;
+    }
+
+    location ~* \.(png|jpg|jpeg|gif|webp|svg|ico)$ {
+        expires 7d;
+        add_header Cache-Control "public, no-transform";
+        try_files $uri =404;
+    }
+
+    # Allow direct access to the web installer
+    location = /install.php {
+        fastcgi_pass unix:/run/php/php8.2-fpm.sock;
+        fastcgi_index index.php;
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;
+        fastcgi_param DOCUMENT_ROOT $realpath_root;
+    }
+
+    # Front controller: route all remaining requests through index.php
+    location / {
+        try_files $uri $uri/ /index.php?$query_string;
+    }
+
+    # Standard PHP-FPM processor
+    location ~ \.php$ {
+        fastcgi_pass unix:/run/php/php8.2-fpm.sock;
+        fastcgi_index index.php;
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;
+        fastcgi_param DOCUMENT_ROOT $realpath_root;
+        fastcgi_read_timeout 300s;
+    }
+}
