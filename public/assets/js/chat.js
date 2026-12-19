@@ -810,7 +810,7 @@ async function sendMessage() {
                 'X-CSRF-TOKEN': getCsrfToken(),
                 'Accept': 'text/event-stream',
             },
-            body: JSON.stringify(payload),
+            body: wrapPayloadBase64 ? wrapPayloadBase64(payload) : JSON.stringify(payload),
             signal: controller.signal,
         });
 
