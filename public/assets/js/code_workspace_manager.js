@@ -193,6 +193,18 @@ export function aggregateConversationFiles(messages, streamingContent = null) {
 }
 
 /**
+ * Updates the active visual state of the top-left Explorer toggle button.
+ */
+function syncExplorerToggleButton(editor) {
+    if (!editor?.container || typeof editor.updateToolbarButtonState !== 'function') {
+        return;
+    }
+    const root = editor.container.querySelector('.mw-cw-root');
+    const isCollapsed = root ? root.classList.contains('mw-cw-sidebar-collapsed') : false;
+    editor.updateToolbarButtonState('mcdToggleExplorer', !isCollapsed);
+}
+
+/**
  * Sets sidebar collapsed state safely without assuming toggleSidebar(boolean) polarity.
  */
 function setSidebarCollapsedState(editor, ws, shouldCollapse) {
@@ -209,6 +221,7 @@ function setSidebarCollapsedState(editor, ws, shouldCollapse) {
     } else if (!shouldCollapse && isCollapsed) {
         ws.toggleSidebar();
     }
+    syncExplorerToggleButton(editor);
 }
 
 /**
@@ -272,6 +285,23 @@ export function createWorkspaceController(hostTextarea, options = {}) {
         return null;
     }
 
+    // Add a visible Explorer toggle button on the left side of the toolbar (same row as fullscreen).
+    if (typeof editor.addToolbarButton === 'function') {
+        editor.addToolbarButton('mcdToggleExplorer', {
+            title: 'Show / Hide File Explorer',
+            toggle: true,
+            allowInReadOnly: true,
+            allowInHtmlView: true,
+            icon: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><line x1="9" y1="3" x2="9" y2="21"></line></svg><span class="mcd-explorer-btn-label">Files</span>',
+            onClick: () => {
+                if (typeof ws.toggleSidebar === 'function') {
+                    ws.toggleSidebar();
+                    syncExplorerToggleButton(editor);
+                }
+            },
+        }, 'start');
+    }
+
     let isProgrammaticSync = true;
     try {
         if (typeof ws.isOpen === 'function' && !ws.isOpen()) {
@@ -281,6 +311,8 @@ export function createWorkspaceController(hostTextarea, options = {}) {
         }
         if (collapseWhenSingle && initialFiles.length === 1) {
             setSidebarCollapsedState(editor, ws, true);
+        } else {
+            syncExplorerToggleButton(editor);
         }
     } finally {
         isProgrammaticSync = false;
@@ -294,6 +326,33 @@ export function createWorkspaceController(hostTextarea, options = {}) {
     }
 
     let destroyed = false;
+
+    const handleContainerClick = (event) => {
+        if (destroyed || !editor?.container) {
+            return;
+        }
+        // Keep the top Explorer toggle state synced if the bottom statusbar button is clicked.
+        if (event.target.closest('.mw-cw-status-btn')) {
+            requestAnimationFrame(() => syncExplorerToggleButton(editor));
+            return;
+        }
+        // If closing the last open tab leaves the editor empty while Explorer is collapsed, open Explorer automatically.
+        if (event.target.closest('.mw-cw-tab-close')) {
+            requestAnimationFrame(() => {
+                if (destroyed || !editor?.container) {
+                    return;
+                }
+                const remainingTabs = editor.container.querySelectorAll('.mw-cw-tab').length;
+                if (remainingTabs === 0) {
+                    setSidebarCollapsedState(editor, ws, false);
+                }
+            });
+        }
+    };
+
+    if (editor.container) {
+        editor.container.addEventListener('click', handleContainerClick);
+    }
 
     const handleUserFileChange = (event) => {
         if (destroyed || isProgrammaticSync) {
@@ -428,6 +487,9 @@ export function createWorkspaceController(hostTextarea, options = {}) {
             return;
         }
         destroyed = true;
+        if (editor?.container) {
+            editor.container.removeEventListener('click', handleContainerClick);
+        }
         hostTextarea.removeEventListener('mywysiwyg:workspace-file-change', handleUserFileChange);
         lastContents.clear();
         lastStatuses.clear();
