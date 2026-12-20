@@ -14,7 +14,10 @@ $currentUser = $currentUser ?? Security::currentUser();
                 <span class="brand-mark sm">MCD</span>
                 <span class="brand-title">My Code Desk</span>
             </div>
-            <button type="button" class="btn btn-primary btn-sm" id="newChatBtn" title="New Conversation">+ New</button>
+            <div class="sidebar-header-actions">
+                <button type="button" class="btn btn-primary btn-sm" id="newChatBtn" title="New Conversation">+ New</button>
+                <button type="button" class="icon-btn mobile-drawer-close" id="closeLeftBtn" title="Close conversations" aria-label="Close conversations">✕</button>
+            </div>
         </div>
 
         <div class="sidebar-search">
@@ -127,7 +130,10 @@ $currentUser = $currentUser ?? Security::currentUser();
     <aside class="sidebar-right" id="sidebarRight">
         <div class="panel-header">
             <h3>Run Settings</h3>
-            <span class="badge" id="providerFlavorBadge">—</span>
+            <div class="panel-header-actions">
+                <span class="badge" id="providerFlavorBadge">—</span>
+                <button type="button" class="icon-btn mobile-drawer-close" id="closeRightBtn" title="Close model inspector" aria-label="Close model inspector">✕</button>
+            </div>
         </div>
 
         <div class="panel-scroll">
