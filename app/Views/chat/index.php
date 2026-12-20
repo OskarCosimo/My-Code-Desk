@@ -54,17 +54,44 @@ $currentUser = $currentUser ?? Security::currentUser();
                 >
             </div>
             <div class="topbar-right">
+                <div class="renderer-switch" id="codeRendererSwitch" role="group" aria-label="Default code renderer">
+                    <button type="button" class="renderer-switch-btn active" data-renderer="wysiwyg" title="Render generated code with My-WYSIWYG Code Workspace">WYSIWYG</button>
+                    <button type="button" class="renderer-switch-btn" data-renderer="hljs" title="Render generated code with Highlight.js">Highlight</button>
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm workspace-toggle-btn" id="toggleWorkspaceBtn" title="Toggle dedicated conversation Code Workspace">
+                    <span>Workspace</span>
+                    <span class="workspace-count-badge" id="workspaceFileCount">0</span>
+                </button>
                 <span class="status-pill" id="headerVramPill" title="Estimated VRAM / Context usage">0 tok</span>
                 <button type="button" class="icon-btn" id="toggleRightBtn" title="Toggle model inspector">⚙</button>
             </div>
         </header>
 
-        <section class="messages-container" id="messagesContainer">
-            <div class="empty-state" id="emptyState">
-                <h2>Ready to code</h2>
-                <p>Select a local model (Ollama / MLX) or Gemini API, attach PHP/Java/CSS/JS files or screenshots, and start a conversation.</p>
-            </div>
-        </section>
+        <div class="desk-content-split" id="deskContentSplit">
+            <section class="messages-container" id="messagesContainer">
+                <div class="empty-state" id="emptyState">
+                    <h2>Ready to code</h2>
+                    <p>Select a local model (Ollama / MLX) or Gemini API, attach PHP/Java/CSS/JS files or screenshots, and start a conversation.</p>
+                </div>
+            </section>
+
+            <!-- Dedicated Conversation Code Workspace Panel (Option B) -->
+            <aside class="workspace-panel hidden" id="workspacePanel" aria-label="Conversation Code Workspace">
+                <div class="workspace-panel-header">
+                    <div class="workspace-panel-title">
+                        <strong>Code Workspace</strong>
+                        <span class="badge" id="workspacePanelCount">0 files</span>
+                    </div>
+                    <div class="workspace-panel-actions">
+                        <button type="button" class="code-action-btn" id="workspaceRefreshBtn" title="Sync files from conversation">Sync</button>
+                        <button type="button" class="icon-btn workspace-close-btn" id="closeWorkspaceBtn" title="Close workspace">✕</button>
+                    </div>
+                </div>
+                <div class="workspace-panel-body" id="workspacePanelBody">
+                    <textarea id="conversationWorkspaceHost" class="hidden" aria-hidden="true"></textarea>
+                </div>
+            </aside>
+        </div>
 
         <div class="drop-overlay hidden" id="dropOverlay">
             <div class="drop-overlay-box">Drop code files or images to attach</div>
