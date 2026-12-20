@@ -1,0 +1,385 @@
+// public/assets/js/code_workspace_manager.js
+
+import { extractCodeFiles } from './markdown.js';
+
+const STORAGE_KEY_RENDERER = 'mcd_code_renderer';
+const STORAGE_KEY_WS_OPEN = 'mcd_workspace_panel_open';
+
+let hostIdCounter = 1;
+
+/**
+ * Returns the saved default code renderer ('wysiwyg' | 'hljs').
+ */
+export function getPreferredRenderer() {
+    try {
+        const saved = window.localStorage.getItem(STORAGE_KEY_RENDERER);
+        if (saved === 'hljs' || saved === 'wysiwyg') {
+            return saved;
+        }
+    } catch (_) {
+        // Ignore storage errors (e.g. private browsing restrictions).
+    }
+    return 'wysiwyg';
+}
+
+/**
+ * Persists the default code renderer preference ('wysiwyg' | 'hljs').
+ */
+export function setPreferredRenderer(mode) {
+    const normalized = mode === 'hljs' ? 'hljs' : 'wysiwyg';
+    try {
+        window.localStorage.setItem(STORAGE_KEY_RENDERER, normalized);
+    } catch (_) {
+        // Ignore storage errors.
+    }
+    return normalized;
+}
+
+/**
+ * Returns whether the dedicated conversation Code Workspace panel was left open.
+ */
+export function getWorkspacePanelOpenPref() {
+    try {
+        return window.localStorage.getItem(STORAGE_KEY_WS_OPEN) === '1';
+    } catch (_) {
+        return false;
+    }
+}
+
+/**
+ * Persists the open/closed state of the dedicated conversation Code Workspace panel.
+ */
+export function setWorkspacePanelOpenPref(isOpen) {
+    try {
+        window.localStorage.setItem(STORAGE_KEY_WS_OPEN, isOpen ? '1' : '0');
+    } catch (_) {
+        // Ignore storage errors.
+    }
+}
+
+/**
+ * Checks whether My-WYSIWYG and the codeWorkspace plugin are loaded and registered.
+ */
+export function isCodeWorkspaceAvailable() {
+    if (typeof window.MyWysiwyg !== 'function') {
+        return false;
+    }
+    if (typeof window.MyWysiwyg.getRegisteredPlugins === 'function') {
+        const plugins = window.MyWysiwyg.getRegisteredPlugins();
+        return Array.isArray(plugins) && plugins.includes('codeWorkspace');
+    }
+    return true;
+}
+
+/**
+ * Normalizes a file array into the format expected by the codeWorkspace plugin.
+ */
+function toPluginFiles(files) {
+    return (Array.isArray(files) ? files : []).map((file) => ({
+        path: String(file.path || 'snippet.txt'),
+        content: String(file.content ?? ''),
+        status: file.status === 'modified' ? 'modified' : 'created',
+    }));
+}
+
+/**
+ * Aggregates code files across all assistant messages in a conversation.
+ * Explicit paths appearing again in later turns are marked as 'modified'.
+ */
+export function aggregateConversationFiles(messages, streamingContent = null) {
+    const fileMap = new Map();
+    const order = [];
+    let unnamedCounter = 1;
+
+    const processContent = (rawContent) => {
+        if (!rawContent) {
+            return;
+        }
+        const extracted = extractCodeFiles(rawContent);
+        if (!extracted.hasCode) {
+            return;
+        }
+
+        for (const file of extracted.files) {
+            let targetPath = file.path;
+
+            // Give unnamed snippets sequential names across turns so they do not overwrite each other.
+            if (!file.explicitPath) {
+                const baseName = targetPath.split('/').pop() || 'snippet.txt';
+                const dotIdx = baseName.lastIndexOf('.');
+                const ext = dotIdx >= 0 ? baseName.slice(dotIdx) : '.txt';
+                targetPath = `snippet-${unnamedCounter++}${ext}`;
+            }
+
+            const existing = fileMap.get(targetPath);
+            if (existing) {
+                fileMap.set(targetPath, {
+                    path: targetPath,
+                    content: file.content,
+                    lang: file.lang,
+                    status: 'modified',
+                    closed: file.closed,
+                    lineCount: file.lineCount,
+                    explicitPath: file.explicitPath,
+                });
+            } else {
+                order.push(targetPath);
+                fileMap.set(targetPath, {
+                    path: targetPath,
+                    content: file.content,
+                    lang: file.lang,
+                    status: 'created',
+                    closed: file.closed,
+                    lineCount: file.lineCount,
+                    explicitPath: file.explicitPath,
+                });
+            }
+        }
+    };
+
+    for (const msg of Array.isArray(messages) ? messages : []) {
+        if (msg && msg.role === 'assistant') {
+            processContent(msg.content || '');
+        }
+    }
+
+    if (typeof streamingContent === 'string' && streamingContent.length > 0) {
+        processContent(streamingContent);
+    }
+
+    return order.map((path) => fileMap.get(path)).filter(Boolean);
+}
+
+/**
+ * Creates a managed My-WYSIWYG Code Workspace controller bound to a textarea element.
+ */
+export function createWorkspaceController(hostTextarea, options = {}) {
+    if (!hostTextarea || !isCodeWorkspaceAvailable()) {
+        return null;
+    }
+
+    if (!hostTextarea.id) {
+        hostTextarea.id = `mcd-ws-host-${hostIdCounter++}`;
+    }
+
+    const initialFiles = toPluginFiles(options.files || []);
+    const activePath = options.activePath || (initialFiles[0]?.path ?? null);
+
+    let editor = null;
+    try {
+        editor = new window.MyWysiwyg(`#${hostTextarea.id}`, {
+            lang: options.lang || 'en',
+            theme: options.theme || 'dark',
+            minHeight: options.minHeight || '280px',
+            maxHeight: options.maxHeight || '560px',
+            showWordCount: false,
+            readOnly: false,
+            toolbar: ['fullscreen'],
+            plugins: [
+                [
+                    'codeWorkspace',
+                    {
+                        autoOpen: true,
+                        sidebarWidth: options.sidebarWidth ?? 210,
+                        minSidebarWidth: options.minSidebarWidth ?? 150,
+                        maxSidebarWidth: options.maxSidebarWidth ?? 380,
+                        tabSize: 4,
+                        syntaxHighlight: true,
+                        syncToTextarea: false,
+                        allowCreateFile: Boolean(options.allowCreateFile),
+                        allowDeleteFile: Boolean(options.allowDeleteFile),
+                        files: initialFiles,
+                    },
+                ],
+            ],
+        });
+    } catch (err) {
+        console.error('Failed to initialize My-WYSIWYG Code Workspace:', err);
+        return null;
+    }
+
+    const ws = typeof editor.getPlugin === 'function' ? editor.getPlugin('codeWorkspace') : null;
+    if (!ws) {
+        try {
+            editor.destroy();
+        } catch (_) {
+            // Ignore teardown errors.
+        }
+        return null;
+    }
+
+    if (typeof ws.isOpen === 'function' && !ws.isOpen()) {
+        ws.open(initialFiles, activePath);
+    } else if (activePath && initialFiles.length > 0 && typeof ws.selectFile === 'function') {
+        ws.selectFile(activePath);
+    }
+
+    const lastContents = new Map();
+    const lastStatuses = new Map();
+    for (const file of initialFiles) {
+        lastContents.set(file.path, file.content);
+        lastStatuses.set(file.path, file.status);
+    }
+
+    let destroyed = false;
+
+    const syncFiles = (nextRawFiles, syncOptions = {}) => {
+        if (destroyed) {
+            return;
+        }
+
+        const nextFiles = toPluginFiles(nextRawFiles);
+        const {
+            activePath: requestedActive = null,
+            isStreaming = false,
+            forceReset = false,
+            selectNewFile = isStreaming,
+        } = syncOptions;
+
+        const nextPaths = new Set(nextFiles.map((f) => f.path));
+        const hasRemovedFile = Array.from(lastContents.keys()).some((path) => !nextPaths.has(path));
+
+        if (forceReset || hasRemovedFile) {
+            const currentActive = ws.getActiveFile?.()?.path || null;
+            const targetActive = requestedActive && nextPaths.has(requestedActive)
+                ? requestedActive
+                : (currentActive && nextPaths.has(currentActive) ? currentActive : (nextFiles[0]?.path ?? null));
+
+            ws.setFiles(nextFiles, targetActive);
+            lastContents.clear();
+            lastStatuses.clear();
+            for (const file of nextFiles) {
+                lastContents.set(file.path, file.content);
+                lastStatuses.set(file.path, file.status);
+            }
+            return;
+        }
+
+        let newlyAddedPath = null;
+        let lastUpdatedPath = null;
+
+        for (const file of nextFiles) {
+            if (!lastContents.has(file.path)) {
+                ws.addFile(file.path, file.content, file.status, Boolean(selectNewFile));
+                lastContents.set(file.path, file.content);
+                lastStatuses.set(file.path, file.status);
+                newlyAddedPath = file.path;
+                continue;
+            }
+
+            const prevContent = lastContents.get(file.path) ?? '';
+            const prevStatus = lastStatuses.get(file.path) ?? 'created';
+
+            if (file.content !== prevContent) {
+                if (
+                    isStreaming
+                    && file.status === prevStatus
+                    && file.content.startsWith(prevContent)
+                    && file.content.length > prevContent.length
+                ) {
+                    const chunk = file.content.slice(prevContent.length);
+                    ws.appendToFile(file.path, chunk, true);
+                } else {
+                    ws.updateFile(file.path, file.content, file.status);
+                }
+                lastContents.set(file.path, file.content);
+                lastStatuses.set(file.path, file.status);
+                lastUpdatedPath = file.path;
+            } else if (file.status !== prevStatus) {
+                ws.updateFile(file.path, file.content, file.status);
+                lastStatuses.set(file.path, file.status);
+            }
+        }
+
+        if (requestedActive && nextPaths.has(requestedActive)) {
+            ws.selectFile(requestedActive);
+        } else if (isStreaming && selectNewFile && !newlyAddedPath && lastUpdatedPath) {
+            const active = ws.getActiveFile?.();
+            if (!active || active.path !== lastUpdatedPath) {
+                ws.selectFile(lastUpdatedPath);
+            }
+        }
+    };
+
+    const selectFile = (path) => {
+        if (!destroyed && path && typeof ws.selectFile === 'function') {
+            ws.selectFile(path);
+        }
+    };
+
+    const destroy = () => {
+        if (destroyed) {
+            return;
+        }
+        destroyed = true;
+        lastContents.clear();
+        lastStatuses.clear();
+        try {
+            editor.destroy();
+        } catch (_) {
+            // Ignore teardown errors if the host DOM node was already removed.
+        }
+    };
+
+    return {
+        hostTextarea,
+        editor,
+        ws,
+        syncFiles,
+        selectFile,
+        destroy,
+        getFiles: () => (destroyed ? [] : ws.getFiles()),
+        getActiveFile: () => (destroyed ? null : ws.getActiveFile()),
+    };
+}
+
+/**
+ * Manages multiple inline Code Workspace instances keyed by message identifier.
+ */
+export function createInlineWorkspaceManager() {
+    const instances = new Map();
+
+    const destroy = (key) => {
+        const existing = instances.get(key);
+        if (!existing) {
+            return;
+        }
+        existing.destroy();
+        instances.delete(key);
+    };
+
+    const destroyAll = () => {
+        for (const controller of instances.values()) {
+            controller.destroy();
+        }
+        instances.clear();
+    };
+
+    const get = (key) => instances.get(key) || null;
+
+    const mountOrSync = (key, hostTextarea, files, options = {}) => {
+        const existing = instances.get(key);
+        if (existing && existing.hostTextarea === hostTextarea) {
+            existing.syncFiles(files, options);
+            return existing;
+        }
+
+        if (existing) {
+            existing.destroy();
+            instances.delete(key);
+        }
+
+        const created = createWorkspaceController(hostTextarea, Object.assign({}, options, { files }));
+        if (created) {
+            instances.set(key, created);
+        }
+        return created;
+    };
+
+    return {
+        get,
+        mountOrSync,
+        destroy,
+        destroyAll,
+    };
+}
