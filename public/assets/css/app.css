@@ -779,12 +779,158 @@ textarea {
     min-width: 0;
     display: flex;
     flex-direction: column;
-    overflow: auto;
-    padding: 8px;
+    overflow: hidden;
+    padding: 0;
 }
 
 .workspace-missing-notice {
-    margin: 8px 0;
+    margin: 12px;
+}
+
+/* My-WYSIWYG Code Workspace Integration Overrides (no vendor repo edits required) */
+.inline-ws-wrapper {
+    width: 100%;
+    min-width: 0;
+    margin-top: 6px;
+    overflow: visible;
+}
+
+.inline-ws-wrapper .my-wysiwyg-container,
+.workspace-panel-body .my-wysiwyg-container {
+    min-width: 0;
+    border-color: var(--border-strong);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+}
+
+.workspace-panel-body .my-wysiwyg-container {
+    flex: 1 1 auto;
+    min-height: 0;
+    border: 0;
+    border-radius: 0;
+}
+
+.workspace-panel-body .mw-cw-root {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+    border-radius: 0;
+}
+
+/* Keep only the fullscreen button in code-only views (hide workspace toggle and overflow dots) */
+.inline-ws-wrapper .my-wysiwyg-toolbar,
+.workspace-panel-body .my-wysiwyg-toolbar {
+    padding: 4px 6px;
+    min-height: 32px;
+    max-height: none;
+    justify-content: flex-end;
+    gap: 4px;
+    border-radius: 0;
+}
+
+.inline-ws-wrapper .my-wysiwyg-toolbar .my-wysiwyg-btn:not([data-action="fullscreen"]),
+.workspace-panel-body .my-wysiwyg-toolbar .my-wysiwyg-btn:not([data-action="fullscreen"]),
+.inline-ws-wrapper .my-wysiwyg-toolbar .expand-btn,
+.workspace-panel-body .my-wysiwyg-toolbar .expand-btn,
+.inline-ws-wrapper .my-wysiwyg-toolbar .my-wysiwyg-divider,
+.workspace-panel-body .my-wysiwyg-toolbar .my-wysiwyg-divider {
+    display: none !important;
+}
+
+.inline-ws-wrapper .my-wysiwyg-toolbar .my-wysiwyg-btn[data-action="fullscreen"],
+.workspace-panel-body .my-wysiwyg-toolbar .my-wysiwyg-btn[data-action="fullscreen"] {
+    min-width: 26px;
+    height: 24px;
+    padding: 3px;
+}
+
+/* Hide the inner close-workspace X icon inside the tab bar so users cannot blank the code view */
+.inline-ws-wrapper .mw-cw-tab-actions .mw-cw-icon-btn,
+.workspace-panel-body .mw-cw-tab-actions .mw-cw-icon-btn {
+    display: none !important;
+}
+
+/* Fix fullscreen clipping against viewport scrollbars and ancestor sizing */
+.inline-ws-wrapper .my-wysiwyg-container.my-wysiwyg-fullscreen,
+.workspace-panel-body .my-wysiwyg-container.my-wysiwyg-fullscreen {
+    position: fixed !important;
+    inset: 0 !important;
+    width: auto !important;
+    height: auto !important;
+    max-width: none !important;
+    max-height: none !important;
+    margin: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    z-index: 9999 !important;
+}
+
+.inline-ws-wrapper .my-wysiwyg-container.my-wysiwyg-fullscreen .mw-cw-root,
+.workspace-panel-body .my-wysiwyg-container.my-wysiwyg-fullscreen .mw-cw-root {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    height: auto !important;
+    border-radius: 0 !important;
+}
+
+/* Pending User Code Edits Bar (sent automatically with next prompt) */
+.pending-edits-bar {
+    max-width: 960px;
+    margin: 0 auto 8px;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 6px 10px;
+    border-radius: var(--radius-sm);
+    background: rgba(210, 153, 34, 0.1);
+    border: 1px solid rgba(210, 153, 34, 0.4);
+    font-size: 11.5px;
+    color: #f0cf7b;
+}
+
+.pending-edits-label {
+    font-weight: 600;
+    margin-right: 4px;
+}
+
+.pending-edit-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--bg-elevated);
+    border: 1px solid rgba(210, 153, 34, 0.45);
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 11px;
+}
+
+    .pending-edit-chip button {
+        border: 0;
+        background: transparent;
+        color: var(--text-muted);
+        cursor: pointer;
+        padding: 0 2px;
+        line-height: 1;
+    }
+
+        .pending-edit-chip button:hover {
+            color: var(--danger);
+        }
+
+.pending-edits-clear {
+    margin-left: auto;
+    border: 0;
+    background: transparent;
+    color: #f0cf7b;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    text-decoration: underline;
+    padding: 2px 4px;
 }
 
 .empty-state {
@@ -906,14 +1052,6 @@ textarea {
     color: var(--text-dim);
     font-size: 11px;
     white-space: nowrap;
-}
-
-.inline-ws-wrapper {
-    width: 100%;
-    min-width: 0;
-    margin-top: 6px;
-    border-radius: var(--radius-sm);
-    overflow: hidden;
 }
 
 /* Stream Loading Indicator */
