@@ -7,6 +7,7 @@ import {
     aggregateConversationFiles,
     createInlineWorkspaceManager,
     createWorkspaceController,
+    formatEditedFilesForPrompt,
     getPreferredRenderer,
     getWorkspacePanelOpenPref,
     isCodeWorkspaceAvailable,
@@ -29,10 +30,12 @@ const state = {
     workspaceOpen: false,
     conversationWs: null,
     warnedMissingVendor: false,
+    pendingEditedFiles: new Map(),
 };
 
 const el = {};
 const inlineWs = createInlineWorkspaceManager();
+let pendingEditsBarEl = null;
 
 function cacheElements() {
     const ids = [
@@ -76,6 +79,82 @@ function escapeText(str) {
     const div = document.createElement('div');
     div.textContent = String(str ?? '');
     return div.innerHTML;
+}
+
+function ensurePendingEditsBar() {
+    if (pendingEditsBarEl) {
+        return pendingEditsBarEl;
+    }
+    const composerWrap = el.draftAttachments?.parentElement;
+    if (!composerWrap) {
+        return null;
+    }
+    pendingEditsBarEl = document.createElement('div');
+    pendingEditsBarEl.className = 'pending-edits-bar hidden';
+    composerWrap.insertBefore(pendingEditsBarEl, el.draftAttachments);
+
+    pendingEditsBarEl.addEventListener('click', (e) => {
+        const removeBtn = e.target.closest('[data-remove-edit]');
+        if (removeBtn) {
+            const path = removeBtn.getAttribute('data-remove-edit');
+            if (path) {
+                state.pendingEditedFiles.delete(path);
+                renderPendingEditsBar();
+                updateMeters();
+            }
+            return;
+        }
+        if (e.target.closest('[data-clear-edits]')) {
+            state.pendingEditedFiles.clear();
+            renderPendingEditsBar();
+            updateMeters();
+        }
+    });
+
+    return pendingEditsBarEl;
+}
+
+function renderPendingEditsBar() {
+    const bar = ensurePendingEditsBar();
+    if (!bar) {
+        return;
+    }
+
+    if (state.pendingEditedFiles.size === 0) {
+        bar.classList.add('hidden');
+        bar.innerHTML = '';
+        return;
+    }
+
+    bar.classList.remove('hidden');
+    const chips = Array.from(state.pendingEditedFiles.keys()).map((path) => {
+        const safePath = escapeText(path);
+        return `
+            <span class="pending-edit-chip" title="${safePath}">
+                <span>${safePath}</span>
+                <button type="button" data-remove-edit="${safePath}" title="Remove from next message">✕</button>
+            </span>
+        `;
+    }).join('');
+
+    bar.innerHTML = `
+        <span class="pending-edits-label">Edited files sent with next prompt:</span>
+        ${chips}
+        <button type="button" class="pending-edits-clear" data-clear-edits="1">Clear all</button>
+    `;
+}
+
+function handleWorkspaceUserEdit(editedFile) {
+    if (!editedFile || !editedFile.path) {
+        return;
+    }
+    state.pendingEditedFiles.set(editedFile.path, {
+        path: editedFile.path,
+        content: String(editedFile.content ?? ''),
+        status: 'modified',
+    });
+    renderPendingEditsBar();
+    updateMeters();
 }
 
 function resolveEffectiveRenderer(msgId = null) {
@@ -183,12 +262,15 @@ function syncConversationWorkspace({
             sidebarWidth: 210,
             allowCreateFile: false,
             allowDeleteFile: false,
+            collapseSidebarWhenSingleFile: false,
+            onUserFileChange: handleWorkspaceUserEdit,
             files,
             activePath,
         });
         return files;
     }
 
+    state.conversationWs.setOnUserFileChange(handleWorkspaceUserEdit);
     state.conversationWs.syncFiles(files, {
         isStreaming,
         forceReset,
@@ -261,6 +343,7 @@ function createInlineWorkspaceSection(wsKey) {
 
 async function init() {
     cacheElements();
+    ensurePendingEditsBar();
     state.codeRenderer = getPreferredRenderer();
     state.workspaceOpen = getWorkspacePanelOpenPref();
     updateRendererSwitchUi();
@@ -673,6 +756,8 @@ function applyConversation(conv, messages, attachments) {
     state.messages = messages;
     state.attachments = attachments;
     state.messageRendererOverrides.clear();
+    state.pendingEditedFiles.clear();
+    renderPendingEditsBar();
 
     el.conversationTitleInput.value = conv.title || 'New Conversation';
     if (conv.provider_id && state.providers.some((p) => p.id === conv.provider_id)) {
@@ -986,6 +1071,8 @@ function mountMessageWorkspace(card, msg, options = {}) {
         maxHeight: '520px',
         allowCreateFile: false,
         allowDeleteFile: false,
+        collapseSidebarWhenSingleFile: true,
+        onUserFileChange: handleWorkspaceUserEdit,
         activePath,
         forceReset: true,
     });
@@ -1010,7 +1097,8 @@ function scrollToBottom() {
 function updateMeters() {
     const provider = activeProvider();
     const draftText = el.promptInput.value || '';
-    const draftTokens = estimateTextTokens(draftText);
+    const editedPromptText = formatEditedFilesForPrompt(state.pendingEditedFiles);
+    const draftTokens = estimateTextTokens(draftText) + estimateTextTokens(editedPromptText);
     const sysTokens = estimateTextTokens(el.systemInstruction.value || '');
 
     let historyTokens = 0;
@@ -1094,14 +1182,21 @@ async function sendMessage() {
         return;
     }
 
-    const prompt = el.promptInput.value.trim();
+    const rawPrompt = el.promptInput.value.trim();
     const drafts = draftAttachmentsList();
-    if (!prompt && drafts.length === 0) {
+    const sentEditsSnapshot = new Map(state.pendingEditedFiles);
+    const editedFilesBlock = formatEditedFilesForPrompt(sentEditsSnapshot);
+
+    if (!rawPrompt && drafts.length === 0 && !editedFilesBlock) {
         return;
     }
 
+    const composedContent = editedFilesBlock
+        ? (rawPrompt ? `${rawPrompt}\n\n${editedFilesBlock}` : editedFilesBlock)
+        : rawPrompt;
+
     const payload = {
-        content: prompt,
+        content: composedContent,
         attachment_ids: drafts.map((a) => a.id),
         provider_id: provider.id,
         system_instruction: el.systemInstruction.value,
@@ -1116,6 +1211,10 @@ async function sendMessage() {
 
     el.promptInput.value = '';
     autoResizeTextarea();
+    if (sentEditsSnapshot.size > 0) {
+        state.pendingEditedFiles.clear();
+        renderPendingEditsBar();
+    }
     setStreamingUi(true);
 
     const controller = new AbortController();
@@ -1158,6 +1257,7 @@ async function sendMessage() {
     let rawAnswer = '';
     let rawReasoning = '';
     let rafPending = false;
+    let receivedStart = false;
     let receivedDone = false;
     let receivedError = false;
 
@@ -1201,6 +1301,8 @@ async function sendMessage() {
                 maxHeight: '480px',
                 allowCreateFile: false,
                 allowDeleteFile: false,
+                collapseSidebarWhenSingleFile: true,
+                onUserFileChange: handleWorkspaceUserEdit,
                 isStreaming: isStillStreaming,
                 selectNewFile: isStillStreaming,
             });
@@ -1310,6 +1412,7 @@ async function sendMessage() {
                 }
 
                 if (eventName === 'start') {
+                    receivedStart = true;
                     if (streamLoadingLabel) {
                         streamLoadingLabel.textContent = `Waiting for ${eventData.provider?.model_name || provider.model_name}...`;
                     }
@@ -1407,6 +1510,15 @@ async function sendMessage() {
         }
     } catch (err) {
         hideLoading();
+        if (!receivedStart && err.name !== 'AbortError' && sentEditsSnapshot.size > 0) {
+            // Restore pending edited files if the request failed before being saved server-side.
+            for (const [path, fileObj] of sentEditsSnapshot.entries()) {
+                if (!state.pendingEditedFiles.has(path)) {
+                    state.pendingEditedFiles.set(path, fileObj);
+                }
+            }
+            renderPendingEditsBar();
+        }
         if (err.name === 'AbortError') {
             showToast('Generation stopped.', 'ok');
             if (streamBody) {
