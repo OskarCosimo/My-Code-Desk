@@ -1,8 +1,18 @@
 // public/assets/js/chat.js
 
 import { apiFetch, apiUrl, getCsrfToken, showToast, wrapPayloadBase64 } from './api.js';
-import { bindCodeBlockActions, renderMarkdown } from './markdown.js';
+import { bindCodeBlockActions, extractCodeFiles, renderMarkdown } from './markdown.js';
 import { estimateTextTokens, estimateVram } from './vram.js';
+import {
+    aggregateConversationFiles,
+    createInlineWorkspaceManager,
+    createWorkspaceController,
+    getPreferredRenderer,
+    getWorkspacePanelOpenPref,
+    isCodeWorkspaceAvailable,
+    setPreferredRenderer,
+    setWorkspacePanelOpenPref,
+} from './code_workspace_manager.js';
 
 const state = {
     providers: [],
@@ -14,14 +24,23 @@ const state = {
     isStreaming: false,
     abortController: null,
     searchQuery: '',
+    codeRenderer: 'wysiwyg',
+    messageRendererOverrides: new Map(),
+    workspaceOpen: false,
+    conversationWs: null,
+    warnedMissingVendor: false,
 };
 
 const el = {};
+const inlineWs = createInlineWorkspaceManager();
 
 function cacheElements() {
     const ids = [
-        'deskShell', 'newChatBtn', 'conversationSearch', 'conversationList',
+        'deskShell', 'deskContentSplit', 'newChatBtn', 'conversationSearch', 'conversationList',
         'toggleLeftBtn', 'toggleRightBtn', 'conversationTitleInput', 'headerVramPill',
+        'codeRendererSwitch', 'toggleWorkspaceBtn', 'workspaceFileCount',
+        'workspacePanel', 'workspacePanelCount', 'workspaceRefreshBtn', 'closeWorkspaceBtn',
+        'workspacePanelBody', 'conversationWorkspaceHost',
         'messagesContainer', 'emptyState', 'dropOverlay', 'draftAttachments',
         'fileInput', 'attachBtn', 'promptInput', 'stopBtn', 'sendBtn', 'composerTokenHint',
         'providerSelect', 'providerFlavorBadge', 'providerCaps',
@@ -59,10 +78,199 @@ function escapeText(str) {
     return div.innerHTML;
 }
 
+function resolveEffectiveRenderer(msgId = null) {
+    const key = msgId !== null && msgId !== undefined ? String(msgId) : null;
+    const desired = (key && state.messageRendererOverrides.has(key))
+        ? state.messageRendererOverrides.get(key)
+        : state.codeRenderer;
+
+    if (desired === 'wysiwyg' && !isCodeWorkspaceAvailable()) {
+        if (!state.warnedMissingVendor) {
+            state.warnedMissingVendor = true;
+            showToast('My-WYSIWYG assets not found in public/vendor/My-WYSIWYG-main/dist/. Using Highlight.js.', 'err', 6000);
+        }
+        return 'hljs';
+    }
+    return desired === 'hljs' ? 'hljs' : 'wysiwyg';
+}
+
+function updateRendererSwitchUi() {
+    if (!el.codeRendererSwitch) {
+        return;
+    }
+    const buttons = el.codeRendererSwitch.querySelectorAll('[data-renderer]');
+    buttons.forEach((btn) => {
+        const mode = btn.getAttribute('data-renderer');
+        btn.classList.toggle('active', mode === state.codeRenderer);
+    });
+}
+
+function applyPreferredRenderer(mode, { reRenderAll = true, silent = false } = {}) {
+    const saved = setPreferredRenderer(mode);
+    state.codeRenderer = saved;
+    updateRendererSwitchUi();
+
+    if (state.isStreaming) {
+        if (!silent) {
+            showToast(`Default renderer saved (${saved === 'wysiwyg' ? 'My-WYSIWYG' : 'Highlight.js'}) for next response.`, 'ok');
+        }
+        return;
+    }
+
+    if (reRenderAll) {
+        state.messageRendererOverrides.clear();
+        renderMessages();
+    }
+
+    if (!silent) {
+        showToast(`Code renderer set to ${saved === 'wysiwyg' ? 'My-WYSIWYG' : 'Highlight.js'}.`, 'ok', 2200);
+    }
+}
+
+function ensureVendorNoticeInPanel() {
+    if (!el.workspacePanelBody) {
+        return;
+    }
+    let notice = el.workspacePanelBody.querySelector('.workspace-missing-notice');
+    if (isCodeWorkspaceAvailable()) {
+        if (notice) {
+            notice.remove();
+        }
+        return;
+    }
+    if (!notice) {
+        notice = document.createElement('div');
+        notice.className = 'alert alert-warn workspace-missing-notice';
+        notice.textContent = 'My-WYSIWYG assets were not found in public/vendor/My-WYSIWYG-main/dist/. Copy the repository files there and reload.';
+        el.workspacePanelBody.appendChild(notice);
+    }
+}
+
+function updateWorkspaceBadges(files) {
+    const count = Array.isArray(files) ? files.length : 0;
+    if (el.workspaceFileCount) {
+        el.workspaceFileCount.textContent = String(count);
+    }
+    if (el.workspacePanelCount) {
+        el.workspacePanelCount.textContent = `${count} ${count === 1 ? 'file' : 'files'}`;
+    }
+}
+
+function syncConversationWorkspace({
+    streamingContent = null,
+    isStreaming = false,
+    forceReset = false,
+    activePath = null,
+} = {}) {
+    const files = aggregateConversationFiles(state.messages, streamingContent);
+    updateWorkspaceBadges(files);
+
+    if (!state.workspaceOpen || !el.workspacePanel) {
+        return files;
+    }
+
+    ensureVendorNoticeInPanel();
+    if (!isCodeWorkspaceAvailable() || !el.conversationWorkspaceHost) {
+        return files;
+    }
+
+    if (!state.conversationWs) {
+        state.conversationWs = createWorkspaceController(el.conversationWorkspaceHost, {
+            lang: 'en',
+            theme: 'dark',
+            minHeight: '300px',
+            maxHeight: '100%',
+            sidebarWidth: 210,
+            allowCreateFile: false,
+            allowDeleteFile: false,
+            files,
+            activePath,
+        });
+        return files;
+    }
+
+    state.conversationWs.syncFiles(files, {
+        isStreaming,
+        forceReset,
+        activePath,
+        selectNewFile: isStreaming,
+    });
+    return files;
+}
+
+function setWorkspaceOpen(isOpen, activePath = null) {
+    state.workspaceOpen = Boolean(isOpen);
+    setWorkspacePanelOpenPref(state.workspaceOpen);
+
+    if (el.workspacePanel) {
+        el.workspacePanel.classList.toggle('hidden', !state.workspaceOpen);
+    }
+    if (el.deskContentSplit) {
+        el.deskContentSplit.classList.toggle('workspace-open', state.workspaceOpen);
+    }
+    if (el.toggleWorkspaceBtn) {
+        el.toggleWorkspaceBtn.classList.toggle('active', state.workspaceOpen);
+    }
+
+    if (state.workspaceOpen) {
+        syncConversationWorkspace({
+            isStreaming: state.isStreaming,
+            forceReset: !state.isStreaming,
+            activePath,
+        });
+    } else {
+        const files = aggregateConversationFiles(state.messages);
+        updateWorkspaceBadges(files);
+    }
+}
+
+function buildMessageCodeToolbar(msgId, fileCount, effectiveMode, isStreaming = false) {
+    const bar = document.createElement('div');
+    bar.className = 'msg-code-toolbar';
+    const fileLabel = `${fileCount} ${fileCount === 1 ? 'file' : 'files'}`;
+    const disableToggle = isStreaming ? 'disabled' : '';
+
+    bar.innerHTML = `
+        <div class="msg-code-toolbar-meta">
+            <span class="badge accent">${escapeText(fileLabel)}</span>
+            <span class="msg-code-mode-label">${effectiveMode === 'wysiwyg' ? 'My-WYSIWYG' : 'Highlight.js'}</span>
+        </div>
+        <div class="msg-code-toolbar-actions">
+            <div class="renderer-switch compact" role="group" aria-label="Message code renderer">
+                <button type="button" class="renderer-switch-btn${effectiveMode === 'wysiwyg' ? ' active' : ''}" data-msg-renderer="wysiwyg" data-msg-target="${escapeText(String(msgId ?? 'streaming'))}" ${disableToggle}>WYSIWYG</button>
+                <button type="button" class="renderer-switch-btn${effectiveMode === 'hljs' ? ' active' : ''}" data-msg-renderer="hljs" data-msg-target="${escapeText(String(msgId ?? 'streaming'))}" ${disableToggle}>Highlight</button>
+            </div>
+            <button type="button" class="code-action-btn" data-open-workspace-msg="${escapeText(String(msgId ?? 'streaming'))}" title="Open in conversation Code Workspace">Open Workspace</button>
+        </div>
+    `;
+    return bar;
+}
+
+function createInlineWorkspaceSection(wsKey) {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'inline-ws-wrapper';
+    wrapper.dataset.wsKey = wsKey;
+
+    const host = document.createElement('textarea');
+    host.className = 'hidden inline-ws-host';
+    host.setAttribute('aria-hidden', 'true');
+    wrapper.appendChild(host);
+
+    return { wrapper, host };
+}
+
 async function init() {
     cacheElements();
+    state.codeRenderer = getPreferredRenderer();
+    state.workspaceOpen = getWorkspacePanelOpenPref();
+    updateRendererSwitchUi();
+
     bindEvents();
     bindCodeBlockActions(el.messagesContainer, showToast);
+
+    if (state.workspaceOpen) {
+        setWorkspaceOpen(true);
+    }
 
     try {
         const data = await apiFetch('/api/chat/bootstrap');
@@ -112,6 +320,39 @@ function bindEvents() {
             el.deskShell.classList.toggle('hide-right');
         }
     });
+
+    // Global default code renderer switcher (persisted in localStorage).
+    if (el.codeRendererSwitch) {
+        el.codeRendererSwitch.addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-renderer]');
+            if (!btn) {
+                return;
+            }
+            const mode = btn.getAttribute('data-renderer');
+            if (mode !== 'wysiwyg' && mode !== 'hljs') {
+                return;
+            }
+            applyPreferredRenderer(mode, { reRenderAll: true, silent: false });
+        });
+    }
+
+    // Dedicated conversation Code Workspace panel controls (Option B).
+    if (el.toggleWorkspaceBtn) {
+        el.toggleWorkspaceBtn.addEventListener('click', () => {
+            setWorkspaceOpen(!state.workspaceOpen);
+        });
+    }
+    if (el.closeWorkspaceBtn) {
+        el.closeWorkspaceBtn.addEventListener('click', () => {
+            setWorkspaceOpen(false);
+        });
+    }
+    if (el.workspaceRefreshBtn) {
+        el.workspaceRefreshBtn.addEventListener('click', () => {
+            syncConversationWorkspace({ isStreaming: state.isStreaming, forceReset: true });
+            showToast('Workspace synced with conversation.', 'ok', 1800);
+        });
+    }
 
     el.conversationTitleInput.addEventListener('change', async () => {
         if (!state.activeConversation) {
@@ -213,8 +454,71 @@ function bindEvents() {
         }
     });
 
-    // Support deleting individual messages.
+    // Delegated message actions: delete, per-message renderer switch, inline file ref jump, open Workspace.
     el.messagesContainer.addEventListener('click', async (e) => {
+        const refBtn = e.target.closest('[data-ws-file]');
+        if (refBtn) {
+            const path = refBtn.getAttribute('data-ws-file');
+            const card = refBtn.closest('.msg');
+            const msgIdAttr = card?.dataset?.msgId;
+            const wsKey = msgIdAttr === 'streaming' ? 'streaming' : `msg-${msgIdAttr}`;
+            const controller = inlineWs.get(wsKey);
+            if (controller && path) {
+                controller.selectFile(path);
+                const wrapper = card.querySelector('.inline-ws-wrapper');
+                if (wrapper) {
+                    wrapper.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                }
+            }
+            return;
+        }
+
+        const openWsBtn = e.target.closest('[data-open-workspace-msg]');
+        if (openWsBtn) {
+            const card = openWsBtn.closest('.msg');
+            const msgIdAttr = card?.dataset?.msgId;
+            const wsKey = msgIdAttr === 'streaming' ? 'streaming' : `msg-${msgIdAttr}`;
+            const inlineController = inlineWs.get(wsKey);
+            let targetPath = inlineController?.getActiveFile?.()?.path || null;
+
+            if (!targetPath && msgIdAttr && msgIdAttr !== 'streaming') {
+                const msg = state.messages.find((m) => String(m.id) === msgIdAttr);
+                if (msg) {
+                    const extracted = extractCodeFiles(msg.content || '');
+                    targetPath = extracted.files[0]?.explicitPath ? extracted.files[0].path : null;
+                }
+            }
+
+            setWorkspaceOpen(true, targetPath);
+            return;
+        }
+
+        const msgModeBtn = e.target.closest('[data-msg-renderer]');
+        if (msgModeBtn) {
+            if (state.isStreaming) {
+                showToast('Wait for current response before switching renderer.', 'err');
+                return;
+            }
+            const nextMode = msgModeBtn.getAttribute('data-msg-renderer');
+            const msgTarget = msgModeBtn.getAttribute('data-msg-target');
+            if ((nextMode !== 'wysiwyg' && nextMode !== 'hljs') || !msgTarget || msgTarget === 'streaming') {
+                return;
+            }
+
+            // Remember the last selected renderer globally so future generations default to it.
+            applyPreferredRenderer(nextMode, { reRenderAll: false, silent: true });
+            state.messageRendererOverrides.set(String(msgTarget), nextMode);
+
+            const msg = state.messages.find((m) => String(m.id) === String(msgTarget));
+            const oldCard = el.messagesContainer.querySelector(`.msg[data-msg-id="${CSS.escape(String(msgTarget))}"]`);
+            if (msg && oldCard) {
+                inlineWs.destroy(`msg-${msg.id}`);
+                const rebuilt = buildMessageElement(msg, attachmentsForMessage(msg.id), false);
+                oldCard.replaceWith(rebuilt);
+            }
+            return;
+        }
+
         const delBtn = e.target.closest('[data-delete-msg]');
         if (!delBtn || !state.activeConversation || state.isStreaming) {
             return;
@@ -227,9 +531,12 @@ function bindEvents() {
             await apiFetch(`/api/conversations/${state.activeConversation.id}/messages/${msgId}/delete`, {
                 method: 'POST',
             });
+            inlineWs.destroy(`msg-${msgId}`);
+            state.messageRendererOverrides.delete(String(msgId));
             state.messages = state.messages.filter((m) => m.id !== msgId);
             state.attachments = state.attachments.filter((a) => Number(a.message_id) !== msgId);
             renderMessages();
+            syncConversationWorkspace({ forceReset: true });
             updateMeters();
         } catch (err) {
             showToast(err.message, 'err');
@@ -364,6 +671,7 @@ function applyConversation(conv, messages, attachments) {
     state.activeConversation = conv;
     state.messages = messages;
     state.attachments = attachments;
+    state.messageRendererOverrides.clear();
 
     el.conversationTitleInput.value = conv.title || 'New Conversation';
     if (conv.provider_id && state.providers.some((p) => p.id === conv.provider_id)) {
@@ -392,6 +700,7 @@ function applyConversation(conv, messages, attachments) {
     renderStats(conv);
     renderMessages();
     renderDraftAttachments();
+    syncConversationWorkspace({ forceReset: true });
     updateMeters();
 }
 
@@ -525,6 +834,7 @@ function renderDraftAttachments() {
 }
 
 function renderMessages() {
+    inlineWs.destroyAll();
     el.messagesContainer.innerHTML = '';
 
     if (state.messages.length === 0) {
@@ -539,7 +849,7 @@ function renderMessages() {
     scrollToBottom();
 }
 
-function buildMessageElement(msg, msgAttachments = [], isStreaming = false) {
+function buildMessageElement(msg, msgAttachments = [], isStreaming = false, options = {}) {
     const card = document.createElement('article');
     card.className = `msg ${msg.role}`;
     card.dataset.msgId = String(msg.id || 'streaming');
@@ -617,8 +927,42 @@ function buildMessageElement(msg, msgAttachments = [], isStreaming = false) {
 
     const body = document.createElement('div');
     body.className = 'msg-body';
-    body.innerHTML = renderMarkdown(msg.content || '', { isStreaming });
-    card.appendChild(body);
+
+    const extracted = msg.role === 'assistant' ? extractCodeFiles(msg.content || '') : { hasCode: false, files: [] };
+    const effectiveMode = msg.role === 'assistant' ? resolveEffectiveRenderer(msg.id ?? null) : 'hljs';
+
+    if (msg.role === 'assistant' && extracted.hasCode && !isStreaming) {
+        card.appendChild(buildMessageCodeToolbar(msg.id, extracted.files.length, effectiveMode, false));
+        body.innerHTML = renderMarkdown(msg.content || '', {
+            isStreaming: false,
+            mode: effectiveMode === 'wysiwyg' ? 'refs' : 'hljs',
+        });
+        card.appendChild(body);
+
+        if (effectiveMode === 'wysiwyg') {
+            const { wrapper, host } = createInlineWorkspaceSection(`msg-${msg.id}`);
+            card.appendChild(wrapper);
+            const activePath = options.activePath || extracted.files[0]?.path || null;
+            const controller = inlineWs.mountOrSync(`msg-${msg.id}`, host, extracted.files, {
+                lang: 'en',
+                theme: 'dark',
+                sidebarWidth: 195,
+                minHeight: '260px',
+                maxHeight: '520px',
+                allowCreateFile: false,
+                allowDeleteFile: false,
+                activePath,
+                forceReset: true,
+            });
+            if (!controller) {
+                wrapper.remove();
+                body.innerHTML = renderMarkdown(msg.content || '', { isStreaming: false, mode: 'hljs' });
+            }
+        }
+    } else {
+        body.innerHTML = renderMarkdown(msg.content || '', { isStreaming, mode: 'hljs' });
+        card.appendChild(body);
+    }
 
     return card;
 }
@@ -732,6 +1076,8 @@ async function sendMessage() {
         context_window_override: el.paramCtxOverride.value ? Number(el.paramCtxOverride.value) : null,
     };
 
+    const streamRendererMode = resolveEffectiveRenderer(null);
+
     el.promptInput.value = '';
     autoResizeTextarea();
     setStreamingUi(true);
@@ -757,6 +1103,11 @@ async function sendMessage() {
     let streamLoadingTimer = streamCard.querySelector('.stream-loading-timer');
     let streamRoleEl = streamCard.querySelector('.msg-role');
 
+    let streamToolbarEl = null;
+    let streamWsWrapper = null;
+    let streamWsHost = null;
+    let streamActivePath = null;
+
     el.messagesContainer.appendChild(streamCard);
     scrollToBottom();
 
@@ -780,6 +1131,64 @@ async function sendMessage() {
         }
     };
 
+    const renderStreamView = (isStillStreaming = true) => {
+        if (!streamBody) {
+            return;
+        }
+        const extracted = extractCodeFiles(rawAnswer);
+
+        if (streamRendererMode === 'wysiwyg' && extracted.hasCode) {
+            if (!streamToolbarEl) {
+                streamToolbarEl = buildMessageCodeToolbar('streaming', extracted.files.length, 'wysiwyg', isStillStreaming);
+                streamCard.insertBefore(streamToolbarEl, streamBody);
+            } else {
+                const countBadge = streamToolbarEl.querySelector('.badge');
+                if (countBadge) {
+                    countBadge.textContent = `${extracted.files.length} ${extracted.files.length === 1 ? 'file' : 'files'}`;
+                }
+            }
+
+            streamBody.innerHTML = renderMarkdown(rawAnswer, { isStreaming: isStillStreaming, mode: 'refs' });
+
+            if (!streamWsWrapper || !streamWsHost) {
+                const created = createInlineWorkspaceSection('streaming');
+                streamWsWrapper = created.wrapper;
+                streamWsHost = created.host;
+                streamCard.appendChild(streamWsWrapper);
+            }
+
+            const wsController = inlineWs.mountOrSync('streaming', streamWsHost, extracted.files, {
+                lang: 'en',
+                theme: 'dark',
+                sidebarWidth: 195,
+                minHeight: '240px',
+                maxHeight: '480px',
+                allowCreateFile: false,
+                allowDeleteFile: false,
+                isStreaming: isStillStreaming,
+                selectNewFile: isStillStreaming,
+            });
+
+            if (wsController) {
+                streamActivePath = wsController.getActiveFile?.()?.path || streamActivePath;
+            } else {
+                streamWsWrapper.remove();
+                streamWsWrapper = null;
+                streamWsHost = null;
+                streamBody.innerHTML = renderMarkdown(rawAnswer, { isStreaming: isStillStreaming, mode: 'hljs' });
+            }
+        } else {
+            streamBody.innerHTML = renderMarkdown(rawAnswer, { isStreaming: isStillStreaming, mode: 'hljs' });
+        }
+
+        if (extracted.hasCode) {
+            syncConversationWorkspace({
+                streamingContent: rawAnswer,
+                isStreaming: isStillStreaming,
+            });
+        }
+    };
+
     const scheduleRender = () => {
         if (rafPending || !streamBody) {
             return;
@@ -795,7 +1204,7 @@ async function sendMessage() {
             if (rawAnswer || rawReasoning) {
                 hideLoading();
             }
-            streamBody.innerHTML = renderMarkdown(rawAnswer, { isStreaming: true });
+            renderStreamView(true);
             if (shouldStick) {
                 scrollToBottom();
             }
@@ -903,9 +1312,21 @@ async function sendMessage() {
                 } else if (eventName === 'done') {
                     receivedDone = true;
                     hideLoading();
+                    const prevStreamingController = inlineWs.get('streaming');
+                    if (prevStreamingController) {
+                        streamActivePath = prevStreamingController.getActiveFile?.()?.path || streamActivePath;
+                    }
+                    inlineWs.destroy('streaming');
+
                     if (eventData.assistant_message) {
                         state.messages.push(eventData.assistant_message);
-                        const finalCard = buildMessageElement(eventData.assistant_message, [], false);
+                        state.messageRendererOverrides.set(String(eventData.assistant_message.id), streamRendererMode);
+                        const finalCard = buildMessageElement(
+                            eventData.assistant_message,
+                            [],
+                            false,
+                            { activePath: streamActivePath }
+                        );
                         streamCard.replaceWith(finalCard);
                     }
                     if (eventData.conversation) {
@@ -917,6 +1338,7 @@ async function sendMessage() {
                         renderStats(eventData.conversation);
                         renderConversationList();
                     }
+                    syncConversationWorkspace({ isStreaming: false });
                     scrollToBottom();
                 } else if (eventName === 'error') {
                     receivedError = true;
@@ -924,8 +1346,11 @@ async function sendMessage() {
                     const errMsg = eventData.message || 'Streaming error.';
                     showToast(errMsg, 'err', 7000);
                     if (streamBody) {
-                        streamBody.innerHTML = (rawAnswer ? renderMarkdown(rawAnswer, { isStreaming: false }) : '')
-                            + `<div class="alert alert-error">${escapeText(errMsg)}</div>`;
+                        renderStreamView(false);
+                        const alert = document.createElement('div');
+                        alert.className = 'alert alert-error';
+                        alert.textContent = errMsg;
+                        streamBody.appendChild(alert);
                     }
                 }
             }
@@ -936,8 +1361,11 @@ async function sendMessage() {
             const warnMsg = 'Stream ended unexpectedly before completion (possible server/proxy timeout). Check server error logs or model name.';
             showToast(warnMsg, 'err', 7000);
             if (streamBody) {
-                streamBody.innerHTML = (rawAnswer ? renderMarkdown(rawAnswer, { isStreaming: false }) : '')
-                    + `<div class="alert alert-error">${escapeText(warnMsg)}</div>`;
+                renderStreamView(false);
+                const alert = document.createElement('div');
+                alert.className = 'alert alert-error';
+                alert.textContent = warnMsg;
+                streamBody.appendChild(alert);
             }
         }
     } catch (err) {
@@ -945,7 +1373,8 @@ async function sendMessage() {
         if (err.name === 'AbortError') {
             showToast('Generation stopped.', 'ok');
             if (streamBody) {
-                streamBody.innerHTML = renderMarkdown((rawAnswer || '') + '\n\n*(Stopped)*', { isStreaming: false });
+                rawAnswer = (rawAnswer || '') + '\n\n*(Stopped)*';
+                renderStreamView(false);
             }
         } else {
             showToast(err.message || 'Failed to send message.', 'err', 7000);
@@ -957,6 +1386,7 @@ async function sendMessage() {
         clearInterval(timerHandle);
         state.abortController = null;
         setStreamingUi(false);
+        syncConversationWorkspace({ isStreaming: false });
         updateMeters();
         el.promptInput.focus();
     }
