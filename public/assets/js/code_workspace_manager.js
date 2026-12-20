@@ -58,14 +58,32 @@ export function setWorkspacePanelOpenPref(isOpen) {
 }
 
 /**
+ * Resolves the MyWysiwyg constructor from window, globalThis, or top-level lexical scope.
+ */
+function getMyWysiwygConstructor() {
+    if (typeof window.MyWysiwyg === 'function') {
+        return window.MyWysiwyg;
+    }
+    if (typeof globalThis.MyWysiwyg === 'function') {
+        return globalThis.MyWysiwyg;
+    }
+    // Top-level `class MyWysiwyg` in classic scripts lives in the global lexical environment, not on `window`.
+    if (typeof MyWysiwyg === 'function') {
+        return MyWysiwyg;
+    }
+    return null;
+}
+
+/**
  * Checks whether My-WYSIWYG and the codeWorkspace plugin are loaded and registered.
  */
 export function isCodeWorkspaceAvailable() {
-    if (typeof window.MyWysiwyg !== 'function') {
+    const WysiwygCtor = getMyWysiwygConstructor();
+    if (!WysiwygCtor) {
         return false;
     }
-    if (typeof window.MyWysiwyg.getRegisteredPlugins === 'function') {
-        const plugins = window.MyWysiwyg.getRegisteredPlugins();
+    if (typeof WysiwygCtor.getRegisteredPlugins === 'function') {
+        const plugins = WysiwygCtor.getRegisteredPlugins();
         return Array.isArray(plugins) && plugins.includes('codeWorkspace');
     }
     return true;
@@ -154,7 +172,8 @@ export function aggregateConversationFiles(messages, streamingContent = null) {
  * Creates a managed My-WYSIWYG Code Workspace controller bound to a textarea element.
  */
 export function createWorkspaceController(hostTextarea, options = {}) {
-    if (!hostTextarea || !isCodeWorkspaceAvailable()) {
+    const WysiwygCtor = getMyWysiwygConstructor();
+    if (!hostTextarea || !WysiwygCtor || !isCodeWorkspaceAvailable()) {
         return null;
     }
 
@@ -167,7 +186,7 @@ export function createWorkspaceController(hostTextarea, options = {}) {
 
     let editor = null;
     try {
-        editor = new window.MyWysiwyg(`#${hostTextarea.id}`, {
+        editor = new WysiwygCtor(`#${hostTextarea.id}`, {
             lang: options.lang || 'en',
             theme: options.theme || 'dark',
             minHeight: options.minHeight || '280px',
