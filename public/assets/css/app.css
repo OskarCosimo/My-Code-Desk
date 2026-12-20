@@ -580,7 +580,7 @@ textarea {
 .topbar-right {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
     min-width: 0;
 }
 
@@ -601,6 +601,83 @@ textarea {
     .title-input:focus {
         border-color: var(--border) !important;
         background: var(--bg-app) !important;
+    }
+
+/* Code Renderer Switcher & Workspace Button */
+.renderer-switch {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-app);
+    border: 1px solid var(--border-strong);
+    gap: 2px;
+    flex-shrink: 0;
+}
+
+.renderer-switch-btn {
+    border: 0;
+    background: transparent;
+    color: var(--text-muted);
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 4px 8px;
+    border-radius: 5px;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+    white-space: nowrap;
+}
+
+    .renderer-switch-btn:hover:not(:disabled) {
+        color: var(--text);
+        background: var(--bg-elevated);
+    }
+
+    .renderer-switch-btn.active {
+        background: var(--accent);
+        color: #fff;
+    }
+
+    .renderer-switch-btn:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+    }
+
+.renderer-switch.compact .renderer-switch-btn {
+    padding: 2px 7px;
+    font-size: 10.5px;
+}
+
+.workspace-toggle-btn {
+    padding: 4px 9px;
+    font-size: 11.5px;
+}
+
+    .workspace-toggle-btn.active {
+        background: rgba(79, 140, 255, 0.18);
+        border-color: rgba(79, 140, 255, 0.55);
+        color: #cfe0ff;
+    }
+
+.workspace-count-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--bg-app);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    font-size: 10.5px;
+    font-family: var(--font-mono);
+}
+
+    .workspace-toggle-btn.active .workspace-count-badge {
+        border-color: rgba(79, 140, 255, 0.5);
+        color: #cfe0ff;
     }
 
 .status-pill {
@@ -629,13 +706,85 @@ textarea {
         border-color: rgba(248, 81, 73, 0.55);
     }
 
-.messages-container {
+/* Split Content Area (Messages + Dedicated Conversation Code Workspace) */
+.desk-content-split {
+    position: relative;
     flex: 1;
+    min-height: 0;
+    min-width: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    overflow: hidden;
+}
+
+    .desk-content-split.workspace-open {
+        grid-template-columns: minmax(0, 1fr) minmax(380px, 48%);
+    }
+
+.messages-container {
+    min-width: 0;
+    min-height: 0;
     overflow-y: auto;
     padding: 20px clamp(14px, 3vw, 40px);
     display: flex;
     flex-direction: column;
     gap: 18px;
+}
+
+/* Dedicated Conversation Code Workspace Panel (Option B) */
+.workspace-panel {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    border-left: 1px solid var(--border);
+    background: var(--bg-surface);
+    overflow: hidden;
+}
+
+.workspace-panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border);
+    background: #11161f;
+    flex-shrink: 0;
+}
+
+.workspace-panel-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    min-width: 0;
+}
+
+.workspace-panel-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.workspace-close-btn {
+    width: 26px;
+    height: 26px;
+    font-size: 13px;
+}
+
+.workspace-panel-body {
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+    padding: 8px;
+}
+
+.workspace-missing-notice {
+    margin: 8px 0;
 }
 
 .empty-state {
@@ -689,6 +838,82 @@ textarea {
     display: flex;
     align-items: center;
     gap: 8px;
+}
+
+/* Per-message Code Toolbar & Inline Code Workspace (Option A) */
+.msg-code-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 6px 10px;
+    border-radius: var(--radius-sm);
+    background: #10151e;
+    border: 1px solid var(--border);
+}
+
+.msg-code-toolbar-meta,
+.msg-code-toolbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.msg-code-mode-label {
+    font-size: 11.5px;
+    color: var(--text-muted);
+    font-weight: 600;
+}
+
+.code-file-ref {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    max-width: 100%;
+    margin: 6px 0;
+    padding: 5px 10px;
+    border-radius: var(--radius-sm);
+    background: #101620;
+    border: 1px solid var(--border-strong);
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease;
+    text-align: left;
+}
+
+    .code-file-ref:hover {
+        border-color: var(--accent);
+        background: rgba(79, 140, 255, 0.12);
+    }
+
+.code-file-ref-icon {
+    flex-shrink: 0;
+}
+
+.code-file-ref-path {
+    font-weight: 600;
+    color: #cfe0ff;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.code-file-ref-meta {
+    color: var(--text-dim);
+    font-size: 11px;
+    white-space: nowrap;
+}
+
+.inline-ws-wrapper {
+    width: 100%;
+    min-width: 0;
+    margin-top: 6px;
+    border-radius: var(--radius-sm);
+    overflow: hidden;
 }
 
 /* Stream Loading Indicator */
@@ -1421,6 +1646,18 @@ textarea {
         .desk-shell.show-right-mobile {
             grid-template-columns: 0 minmax(0, 1fr) 300px;
         }
+
+    .desk-content-split.workspace-open {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .workspace-panel {
+        position: absolute;
+        inset: 0;
+        z-index: 30;
+        border-left: 0;
+        box-shadow: var(--shadow);
+    }
 }
 
 @media (max-width: 780px) {
@@ -1447,4 +1684,8 @@ textarea {
             z-index: 80;
             box-shadow: var(--shadow);
         }
+
+    #headerVramPill {
+        display: none;
+    }
 }
