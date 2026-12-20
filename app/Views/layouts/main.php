@@ -12,7 +12,7 @@ $currentUser = $currentUser ?? Security::currentUser();
 
 $version = rawurlencode(Config::APP_VERSION);
 $jsBase = Config::url('/public/assets/js/');
-$vendorWysiwygBase = '/public/vendor/My-WYSIWYG/dist';
+$vendorWysiwygBase = '/public/vendor/My-WYSIWYG-main/dist';
 ?>
 <!doctype html>
 <html lang="en">
