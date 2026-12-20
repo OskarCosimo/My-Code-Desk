@@ -40,7 +40,8 @@ let pendingEditsBarEl = null;
 function cacheElements() {
     const ids = [
         'deskShell', 'deskContentSplit', 'newChatBtn', 'conversationSearch', 'conversationList',
-        'toggleLeftBtn', 'toggleRightBtn', 'conversationTitleInput', 'headerVramPill',
+        'toggleLeftBtn', 'closeLeftBtn', 'toggleRightBtn', 'closeRightBtn',
+        'conversationTitleInput', 'headerVramPill',
         'codeRendererSwitch', 'toggleWorkspaceBtn', 'workspaceFileCount',
         'workspacePanel', 'workspacePanelCount', 'workspaceRefreshBtn', 'closeWorkspaceBtn',
         'workspacePanelBody', 'conversationWorkspaceHost',
@@ -395,6 +396,12 @@ function bindEvents() {
         }
     });
 
+    if (el.closeLeftBtn) {
+        el.closeLeftBtn.addEventListener('click', () => {
+            el.deskShell.classList.remove('show-left-mobile');
+        });
+    }
+
     el.toggleRightBtn.addEventListener('click', () => {
         if (window.innerWidth <= 1120) {
             el.deskShell.classList.toggle('show-right-mobile');
@@ -402,6 +409,20 @@ function bindEvents() {
         } else {
             el.deskShell.classList.toggle('hide-right');
         }
+    });
+
+    if (el.closeRightBtn) {
+        el.closeRightBtn.addEventListener('click', () => {
+            el.deskShell.classList.remove('show-right-mobile');
+        });
+    }
+
+    // Close mobile drawers with Escape key.
+    document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape') {
+            return;
+        }
+        el.deskShell.classList.remove('show-left-mobile', 'show-right-mobile');
     });
 
     // Global default code renderer switcher (persisted in localStorage).
