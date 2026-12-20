@@ -184,6 +184,13 @@ a {
         background: #252d3b;
     }
 
+.mobile-drawer-close {
+    display: none;
+    width: 28px;
+    height: 28px;
+    font-size: 13px;
+}
+
 /* Forms */
 .field {
     display: flex;
@@ -433,6 +440,13 @@ textarea {
     padding: 12px 14px;
     border-bottom: 1px solid var(--border);
     flex-shrink: 0;
+}
+
+.sidebar-header-actions,
+.panel-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
 }
 
     .panel-header h3 {
@@ -1344,6 +1358,7 @@ textarea {
 
     .composer-box textarea {
         flex: 1;
+        min-width: 0;
         border: 0 !important;
         background: transparent !important;
         padding: 6px 4px;
@@ -1785,6 +1800,10 @@ textarea {
             grid-template-columns: 0 minmax(0, 1fr) 300px;
         }
 
+    #closeRightBtn {
+        display: inline-flex;
+    }
+
     .desk-content-split.workspace-open {
         grid-template-columns: minmax(0, 1fr);
     }
@@ -1811,6 +1830,7 @@ textarea {
             position: fixed;
             inset: 0 auto 0 0;
             width: 280px;
+            max-width: 92vw;
             z-index: 80;
             box-shadow: var(--shadow);
         }
@@ -1819,9 +1839,31 @@ textarea {
             position: fixed;
             inset: 0 0 0 auto;
             width: 300px;
+            max-width: 92vw;
             z-index: 80;
             box-shadow: var(--shadow);
         }
+
+    #closeLeftBtn {
+        display: inline-flex;
+    }
+
+    .topbar {
+        height: auto;
+        min-height: 52px;
+        flex-wrap: wrap;
+        padding: 8px 10px;
+        gap: 6px;
+    }
+
+    .topbar-left {
+        flex: 1 1 100%;
+    }
+
+    .topbar-right {
+        flex: 1 1 100%;
+        justify-content: space-between;
+    }
 
     #headerVramPill {
         display: none;
