@@ -90,6 +90,30 @@ export function isCodeWorkspaceAvailable() {
 }
 
 /**
+ * Formats user-edited workspace files as a markdown block for the next AI prompt.
+ */
+export function formatEditedFilesForPrompt(editedFiles) {
+    const entries = editedFiles instanceof Map
+        ? Array.from(editedFiles.values())
+        : (Array.isArray(editedFiles) ? editedFiles : []);
+
+    if (entries.length === 0) {
+        return '';
+    }
+
+    const sections = entries.map((file) => {
+        const path = String(file.path || 'file.txt');
+        const base = path.split('/').pop() || path;
+        const dotIdx = base.lastIndexOf('.');
+        const lang = dotIdx >= 0 ? base.slice(dotIdx + 1).toLowerCase() : 'text';
+        const safeContent = String(file.content ?? '');
+        return `File: \`${path}\`\n\`\`\`${lang}\n${safeContent}\n\`\`\``;
+    });
+
+    return `[Updated files edited by user in Code Workspace]\n\n${sections.join('\n\n')}`;
+}
+
+/**
  * Normalizes a file array into the format expected by the codeWorkspace plugin.
  */
 function toPluginFiles(files) {
@@ -169,6 +193,25 @@ export function aggregateConversationFiles(messages, streamingContent = null) {
 }
 
 /**
+ * Sets sidebar collapsed state safely without assuming toggleSidebar(boolean) polarity.
+ */
+function setSidebarCollapsedState(editor, ws, shouldCollapse) {
+    if (!editor?.container || typeof ws?.toggleSidebar !== 'function') {
+        return;
+    }
+    const root = editor.container.querySelector('.mw-cw-root');
+    if (!root) {
+        return;
+    }
+    const isCollapsed = root.classList.contains('mw-cw-sidebar-collapsed');
+    if (shouldCollapse && !isCollapsed) {
+        ws.toggleSidebar();
+    } else if (!shouldCollapse && isCollapsed) {
+        ws.toggleSidebar();
+    }
+}
+
+/**
  * Creates a managed My-WYSIWYG Code Workspace controller bound to a textarea element.
  */
 export function createWorkspaceController(hostTextarea, options = {}) {
@@ -183,6 +226,8 @@ export function createWorkspaceController(hostTextarea, options = {}) {
 
     const initialFiles = toPluginFiles(options.files || []);
     const activePath = options.activePath || (initialFiles[0]?.path ?? null);
+    const collapseWhenSingle = Boolean(options.collapseSidebarWhenSingleFile);
+    let onUserFileChange = typeof options.onUserFileChange === 'function' ? options.onUserFileChange : null;
 
     let editor = null;
     try {
@@ -227,10 +272,18 @@ export function createWorkspaceController(hostTextarea, options = {}) {
         return null;
     }
 
-    if (typeof ws.isOpen === 'function' && !ws.isOpen()) {
-        ws.open(initialFiles, activePath);
-    } else if (activePath && initialFiles.length > 0 && typeof ws.selectFile === 'function') {
-        ws.selectFile(activePath);
+    let isProgrammaticSync = true;
+    try {
+        if (typeof ws.isOpen === 'function' && !ws.isOpen()) {
+            ws.open(initialFiles, activePath);
+        } else if (activePath && initialFiles.length > 0 && typeof ws.selectFile === 'function') {
+            ws.selectFile(activePath);
+        }
+        if (collapseWhenSingle && initialFiles.length === 1) {
+            setSidebarCollapsedState(editor, ws, true);
+        }
+    } finally {
+        isProgrammaticSync = false;
     }
 
     const lastContents = new Map();
@@ -241,6 +294,34 @@ export function createWorkspaceController(hostTextarea, options = {}) {
     }
 
     let destroyed = false;
+
+    const handleUserFileChange = (event) => {
+        if (destroyed || isProgrammaticSync) {
+            return;
+        }
+        const file = event?.detail?.file;
+        if (!file || !file.path) {
+            return;
+        }
+        const path = String(file.path);
+        const nextContent = String(file.content ?? '');
+        const prevContent = lastContents.get(path);
+        if (prevContent === nextContent) {
+            return;
+        }
+        lastContents.set(path, nextContent);
+        lastStatuses.set(path, 'modified');
+
+        if (typeof onUserFileChange === 'function') {
+            onUserFileChange({
+                path,
+                content: nextContent,
+                status: 'modified',
+            });
+        }
+    };
+
+    hostTextarea.addEventListener('mywysiwyg:workspace-file-change', handleUserFileChange);
 
     const syncFiles = (nextRawFiles, syncOptions = {}) => {
         if (destroyed) {
@@ -258,65 +339,77 @@ export function createWorkspaceController(hostTextarea, options = {}) {
         const nextPaths = new Set(nextFiles.map((f) => f.path));
         const hasRemovedFile = Array.from(lastContents.keys()).some((path) => !nextPaths.has(path));
 
-        if (forceReset || hasRemovedFile) {
-            const currentActive = ws.getActiveFile?.()?.path || null;
-            const targetActive = requestedActive && nextPaths.has(requestedActive)
-                ? requestedActive
-                : (currentActive && nextPaths.has(currentActive) ? currentActive : (nextFiles[0]?.path ?? null));
+        isProgrammaticSync = true;
+        try {
+            if (forceReset || hasRemovedFile) {
+                const currentActive = ws.getActiveFile?.()?.path || null;
+                const targetActive = requestedActive && nextPaths.has(requestedActive)
+                    ? requestedActive
+                    : (currentActive && nextPaths.has(currentActive) ? currentActive : (nextFiles[0]?.path ?? null));
 
-            ws.setFiles(nextFiles, targetActive);
-            lastContents.clear();
-            lastStatuses.clear();
-            for (const file of nextFiles) {
-                lastContents.set(file.path, file.content);
-                lastStatuses.set(file.path, file.status);
-            }
-            return;
-        }
-
-        let newlyAddedPath = null;
-        let lastUpdatedPath = null;
-
-        for (const file of nextFiles) {
-            if (!lastContents.has(file.path)) {
-                ws.addFile(file.path, file.content, file.status, Boolean(selectNewFile));
-                lastContents.set(file.path, file.content);
-                lastStatuses.set(file.path, file.status);
-                newlyAddedPath = file.path;
-                continue;
-            }
-
-            const prevContent = lastContents.get(file.path) ?? '';
-            const prevStatus = lastStatuses.get(file.path) ?? 'created';
-
-            if (file.content !== prevContent) {
-                if (
-                    isStreaming
-                    && file.status === prevStatus
-                    && file.content.startsWith(prevContent)
-                    && file.content.length > prevContent.length
-                ) {
-                    const chunk = file.content.slice(prevContent.length);
-                    ws.appendToFile(file.path, chunk, true);
-                } else {
-                    ws.updateFile(file.path, file.content, file.status);
+                ws.setFiles(nextFiles, targetActive);
+                lastContents.clear();
+                lastStatuses.clear();
+                for (const file of nextFiles) {
+                    lastContents.set(file.path, file.content);
+                    lastStatuses.set(file.path, file.status);
                 }
-                lastContents.set(file.path, file.content);
-                lastStatuses.set(file.path, file.status);
-                lastUpdatedPath = file.path;
-            } else if (file.status !== prevStatus) {
-                ws.updateFile(file.path, file.content, file.status);
-                lastStatuses.set(file.path, file.status);
-            }
-        }
+            } else {
+                let newlyAddedPath = null;
+                let lastUpdatedPath = null;
 
-        if (requestedActive && nextPaths.has(requestedActive)) {
-            ws.selectFile(requestedActive);
-        } else if (isStreaming && selectNewFile && !newlyAddedPath && lastUpdatedPath) {
-            const active = ws.getActiveFile?.();
-            if (!active || active.path !== lastUpdatedPath) {
-                ws.selectFile(lastUpdatedPath);
+                for (const file of nextFiles) {
+                    if (!lastContents.has(file.path)) {
+                        ws.addFile(file.path, file.content, file.status, Boolean(selectNewFile));
+                        lastContents.set(file.path, file.content);
+                        lastStatuses.set(file.path, file.status);
+                        newlyAddedPath = file.path;
+                        continue;
+                    }
+
+                    const prevContent = lastContents.get(file.path) ?? '';
+                    const prevStatus = lastStatuses.get(file.path) ?? 'created';
+
+                    if (file.content !== prevContent) {
+                        if (
+                            isStreaming
+                            && file.status === prevStatus
+                            && file.content.startsWith(prevContent)
+                            && file.content.length > prevContent.length
+                        ) {
+                            const chunk = file.content.slice(prevContent.length);
+                            ws.appendToFile(file.path, chunk, true);
+                        } else {
+                            ws.updateFile(file.path, file.content, file.status);
+                        }
+                        lastContents.set(file.path, file.content);
+                        lastStatuses.set(file.path, file.status);
+                        lastUpdatedPath = file.path;
+                    } else if (file.status !== prevStatus) {
+                        ws.updateFile(file.path, file.content, file.status);
+                        lastStatuses.set(file.path, file.status);
+                    }
+                }
+
+                if (requestedActive && nextPaths.has(requestedActive)) {
+                    ws.selectFile(requestedActive);
+                } else if (isStreaming && selectNewFile && !newlyAddedPath && lastUpdatedPath) {
+                    const active = ws.getActiveFile?.();
+                    if (!active || active.path !== lastUpdatedPath) {
+                        ws.selectFile(lastUpdatedPath);
+                    }
+                }
             }
+
+            if (collapseWhenSingle) {
+                if (nextFiles.length === 1) {
+                    setSidebarCollapsedState(editor, ws, true);
+                } else if (nextFiles.length > 1) {
+                    setSidebarCollapsedState(editor, ws, false);
+                }
+            }
+        } finally {
+            isProgrammaticSync = false;
         }
     };
 
@@ -326,11 +419,16 @@ export function createWorkspaceController(hostTextarea, options = {}) {
         }
     };
 
+    const setOnUserFileChange = (fn) => {
+        onUserFileChange = typeof fn === 'function' ? fn : null;
+    };
+
     const destroy = () => {
         if (destroyed) {
             return;
         }
         destroyed = true;
+        hostTextarea.removeEventListener('mywysiwyg:workspace-file-change', handleUserFileChange);
         lastContents.clear();
         lastStatuses.clear();
         try {
@@ -346,6 +444,7 @@ export function createWorkspaceController(hostTextarea, options = {}) {
         ws,
         syncFiles,
         selectFile,
+        setOnUserFileChange,
         destroy,
         getFiles: () => (destroyed ? [] : ws.getFiles()),
         getActiveFile: () => (destroyed ? null : ws.getActiveFile()),
@@ -379,6 +478,9 @@ export function createInlineWorkspaceManager() {
     const mountOrSync = (key, hostTextarea, files, options = {}) => {
         const existing = instances.get(key);
         if (existing && existing.hostTextarea === hostTextarea) {
+            if ('onUserFileChange' in options) {
+                existing.setOnUserFileChange(options.onUserFileChange);
+            }
             existing.syncFiles(files, options);
             return existing;
         }
