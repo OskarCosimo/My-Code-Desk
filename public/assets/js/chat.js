@@ -515,6 +515,7 @@ function bindEvents() {
                 inlineWs.destroy(`msg-${msg.id}`);
                 const rebuilt = buildMessageElement(msg, attachmentsForMessage(msg.id), false);
                 oldCard.replaceWith(rebuilt);
+                mountMessageWorkspace(rebuilt, msg);
             }
             return;
         }
@@ -844,7 +845,9 @@ function renderMessages() {
     }
 
     for (const msg of state.messages) {
-        el.messagesContainer.appendChild(buildMessageElement(msg, attachmentsForMessage(msg.id)));
+        const card = buildMessageElement(msg, attachmentsForMessage(msg.id));
+        el.messagesContainer.appendChild(card);
+        mountMessageWorkspace(card, msg);
     }
     scrollToBottom();
 }
@@ -942,21 +945,8 @@ function buildMessageElement(msg, msgAttachments = [], isStreaming = false, opti
         if (effectiveMode === 'wysiwyg') {
             const { wrapper, host } = createInlineWorkspaceSection(`msg-${msg.id}`);
             card.appendChild(wrapper);
-            const activePath = options.activePath || extracted.files[0]?.path || null;
-            const controller = inlineWs.mountOrSync(`msg-${msg.id}`, host, extracted.files, {
-                lang: 'en',
-                theme: 'dark',
-                sidebarWidth: 195,
-                minHeight: '260px',
-                maxHeight: '520px',
-                allowCreateFile: false,
-                allowDeleteFile: false,
-                activePath,
-                forceReset: true,
-            });
-            if (!controller) {
-                wrapper.remove();
-                body.innerHTML = renderMarkdown(msg.content || '', { isStreaming: false, mode: 'hljs' });
+            if (options.activePath) {
+                host.dataset.activePath = String(options.activePath);
             }
         }
     } else {
@@ -965,6 +955,52 @@ function buildMessageElement(msg, msgAttachments = [], isStreaming = false, opti
     }
 
     return card;
+}
+
+/**
+ * Mounts an inline My-WYSIWYG Code Workspace after the message card is connected to the DOM.
+ */
+function mountMessageWorkspace(card, msg, options = {}) {
+    if (!card || !msg || msg.role !== 'assistant') {
+        return;
+    }
+
+    const wrapper = card.querySelector('.inline-ws-wrapper');
+    const host = wrapper?.querySelector('textarea.inline-ws-host');
+    if (!wrapper || !host) {
+        return;
+    }
+
+    const extracted = extractCodeFiles(msg.content || '');
+    if (!extracted.hasCode) {
+        wrapper.remove();
+        return;
+    }
+
+    const activePath = options.activePath || host.dataset.activePath || extracted.files[0]?.path || null;
+    const controller = inlineWs.mountOrSync(`msg-${msg.id}`, host, extracted.files, {
+        lang: 'en',
+        theme: 'dark',
+        sidebarWidth: 195,
+        minHeight: '260px',
+        maxHeight: '520px',
+        allowCreateFile: false,
+        allowDeleteFile: false,
+        activePath,
+        forceReset: true,
+    });
+
+    if (!controller) {
+        wrapper.remove();
+        const body = card.querySelector('.msg-body');
+        if (body) {
+            body.innerHTML = renderMarkdown(msg.content || '', { isStreaming: false, mode: 'hljs' });
+        }
+        const modeLabel = card.querySelector('.msg-code-mode-label');
+        if (modeLabel) {
+            modeLabel.textContent = 'Highlight.js';
+        }
+    }
 }
 
 function scrollToBottom() {
@@ -1328,6 +1364,7 @@ async function sendMessage() {
                             { activePath: streamActivePath }
                         );
                         streamCard.replaceWith(finalCard);
+                        mountMessageWorkspace(finalCard, eventData.assistant_message, { activePath: streamActivePath });
                     }
                     if (eventData.conversation) {
                         state.activeConversation = eventData.conversation;
